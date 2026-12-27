@@ -228,6 +228,8 @@ export function collide(o, r, walls) {
   o.x = clamp(o.x, r, W - r); o.y = clamp(o.y, r, H - r);
 }
 // Высота (3D): стены, мешки, ствол бойца, рост врагов. Боец с p.h выше ступни мешков по ним ходит
+// Присед: ниже ростом и медленнее, мешки прикрывают. Бег: быстрее, тратит выносливость (секунды), стрелять на бегу нельзя
+export const CROUCH = .52, SPRINT = 1.5, STAMINA = 5, SQUAT_H = 24;
 export const TALL_H = 104, LOW_H = 36, EYE_H = 55, STEP_H = 26, HOP = 232, FALL = 620;
 export const TALLNESS = { dragon: 205, colossus: 180, plague: 156, butcher: 144, tank: 130, queen: 105, summoner: 124, nest: 72, cocoon: 64, skitter: 38, spitter: 52, spider: 34, roach: 16, knight: 56, drakling: 118 };
 export const tallOf = t => TALLNESS[t] || 72;
@@ -361,7 +363,7 @@ export class Room {
   }
   spawn(p) {
     const c = CLASSES[p.cls];
-    Object.assign(p, { hp: c.hp, st: 0, h: 0, sel: 0, cd: 0, rl: 0, mcd: 0, mt: 0, t: 0, rev: 0, inv: 1.5, use: 0, mul: 1, burn: 0, bt: 0, cold: 0, ncd: 0, sp: null, nv: 0, ab: 0, tur: null, fix: 0, carry: null, ar: 0, guard: false, vt: 0,
+    Object.assign(p, { hp: c.hp, st: 0, h: 0, stam: STAMINA, tired: false, cr: false, run: false, sel: 0, cd: 0, rl: 0, mcd: 0, mt: 0, t: 0, rev: 0, inv: 1.5, use: 0, mul: 1, burn: 0, bt: 0, cold: 0, ncd: 0, sp: null, nv: 0, ab: 0, tur: null, fix: 0, carry: null, ar: 0, guard: false, vt: 0,
       slots: [c.gun, c.gun2].filter(Boolean).map(this.gun), nades: 2, smk: 1, it: Object.fromEntries(SLOTS.map(k => [k, k === 'defib' && this.mode === 'pvp' ? 0 : ITEMS[k].start])) });
     if (this.mode === 'pvp') { p.x = p.team ? W - 100 : 100; p.y = H / 2 - 150 + this.rand() * 300; }
     else if (this.mission === 'sector') { const [x, y] = SECTORS[this.sect].in; p.x = x - 30 + this.rand() * 60; p.y = y - 30 + this.rand() * 60; } // опоздавший попадает к отряду
@@ -378,7 +380,7 @@ export class Room {
     const num = (v, a, b) => Number.isFinite(v) ? clamp(v, a, b) : 0, o = p.in;
     p.in = { mx: num(m.mx, -1, 1), my: num(m.my, -1, 1), ang: num(m.ang, -7, 7), f: !!m.f, a: !!m.a, m: !!m.m, r: !!m.r, e: !!m.e, l: !!m.l,
       s: num(m.s, 0, 7) | 0 || o.s, x: o.x || !!m.drop, g: o.g || (m.g === 2 ? 2 : m.g ? 1 : 0), pos: Number.isFinite(m.x), gx: m.g ? num(m.gx, 0, W) : o.gx, gy: m.g ? num(m.gy, 0, H) : o.gy,
-      q: o.q || !!m.q, qx: m.q ? num(m.qx, 0, W) : o.qx, qy: m.q ? num(m.qy, 0, H) : o.qy, u: !!m.u, b: !!m.b, pt: Number.isFinite(m.pt) ? clamp(m.pt, -1.5, 1.5) : null };
+      q: o.q || !!m.q, qx: m.q ? num(m.qx, 0, W) : o.qx, qy: m.q ? num(m.qy, 0, H) : o.qy, u: !!m.u, b: !!m.b, c: !!m.c, run: !!m.run, pt: Number.isFinite(m.pt) ? clamp(m.pt, -1.5, 1.5) : null };
     // Браузер присылает свой путь, сервер проходит его с проверкой скорости и стен (follow)
     if (p.in.pos && !p.st && !p.tur && m.fc === p.fc) p.path.push({ x: num(m.x, 0, W), y: num(m.y, 0, H), h: num(m.h, 0, LOW_H + 46) });
   }
@@ -899,8 +901,13 @@ export class Room {
     if (abil) this.ability(p, i);
     if (p.ab && p.cls === 'shooter') for (const o of this.mates(p, AURA)) o.hp = Math.min(CLASSES[o.cls].hp, o.hp + CLASSES[o.cls].hp * .08 * dt);
     if (this.useF(p, i, actEdge, dt)) return;
+    const wasX = p.x, wasY = p.y;
     if (i.pos) this.follow(p, dt); else movePlayer(p, i.mx, i.my, p.cls, p.mul, this.walls, dt);
     p.lx = p.x; p.ly = p.y;
+    p.cr = i.c && !p.carry; const going = Math.hypot(p.x - wasX, p.y - wasY) > 1;
+    if (p.stam <= 0) p.tired = true; else if (p.stam > STAMINA * .3) p.tired = false; // выдохся: сначала отдышаться
+    p.run = i.run && !p.cr && !p.tired && !p.carry && !p.use && !p.guard && !i.f;
+    p.stam = Math.max(0, Math.min(STAMINA, p.stam + (p.run && going ? -dt : dt * .7)));
 
     if (p.carry) { // с энергоблоком нельзя стрелять, X - бросить
       Object.assign(p.carry, { x: p.x, y: p.y }); p.rl = p.use = 0;
@@ -924,7 +931,7 @@ export class Room {
       else {
         const to = nadeTarget(this.walls, p.x, p.y, i.gx, i.gy);
         this.nades.push({ ...to, t: .75, smoke: nade === 2, r: PUFF, owner: p });
-        this.ev.push(['g', p.x | 0, p.y | 0, to.x | 0, to.y | 0, .75, nade]);
+        this.ev.push(['g', p.x | 0, p.y | 0, to.x | 0, to.y | 0, .75, nade, p.id]);
       }
     }
     const s = this.held(p), w = s && WEAPONS[s.w];
@@ -934,7 +941,7 @@ export class Room {
     else if (i.m || (s && i.a) || (w?.blade && i.f)) { p.rl = p.use = 0; if (!p.mcd) this.swing(p, w?.blade); }
     else if (!s) this.useItem(p, i, dt);
     else if (!w.blade) this.fire(p, s, w, i, dt);
-    p.mul = (w ? w.wt : 1) * (p.guard ? .6 : 1) * (p.use ? .5 : 1) * (1 - Math.min(1, p.cold) * .5) * (p.ab && p.cls === 'phantom' ? .6 : 1);
+    p.mul = (p.cr ? CROUCH : p.run ? SPRINT : 1) * (w ? w.wt : 1) * (p.guard ? .6 : 1) * (p.use ? .5 : 1) * (1 - Math.min(1, p.cold) * .5) * (p.ab && p.cls === 'phantom' ? .6 : 1);
   }
   // Бойца переставила игра (возрождение, турель, секция): старый путь из браузера уже не годится
   sync(p) { if (p.x !== p.lx || p.y !== p.ly) { p.fc++; p.path = []; p.lx = p.x; p.ly = p.y; } }
@@ -1160,7 +1167,7 @@ export class Room {
     const pt = owner ? owner.in.pt : null, solid = pt !== null || at !== null;
     const skip = owner && !solid ? this.walls.filter(b => !b.tall && segRect(x, y, x, y, b, PR + 26) >= 0) : [];
     const b = { id: this.nid++, x, y, vx: Math.cos(a) * w.spd, vy: Math.sin(a) * w.spd, life: w.life, w, owner, skip, hit: new Set(), z: null, vz: 0 };
-    if (pt !== null) { b.z = owner.h + EYE_H + dz; const k = Math.cos(pt); b.vx *= k; b.vy *= k; b.vz = Math.sin(pt) * w.spd; }
+    if (pt !== null) { b.z = owner.h + EYE_H - (owner.cr ? SQUAT_H * .7 : 0) + dz; const k = Math.cos(pt); b.vx *= k; b.vy *= k; b.vz = Math.sin(pt) * w.spd; }
     else if (at !== null) { b.z = at.z; b.vz = (at.to - at.z) / Math.max(.05, at.d / w.spd); }
     this.bullets.push(b);
     this.ev.push(['s', b.id, x | 0, y | 0, b.vx | 0, b.vy | 0, kind, owner ? owner.id : 0, w.life, j, solid ? b.z | 0 : EYE_H, b.vz | 0]);
@@ -1178,7 +1185,7 @@ export class Room {
       const test = (o, r) => {
         const k = segCircle(b.x, b.y, x2, y2, o.x, o.y, r + size);
         if (k < 0 || k >= t || b.hit.has(o)) return;
-        if (!flat) { const z = up(k), lo = o.h || 0, hi = lo + (o.type ? tallOf(o.type) : 74); if (z > hi + 8 + size || z < lo - 8 - size) return; } // выше головы или под ногами
+        if (!flat) { const z = up(k), lo = o.h || 0, hi = lo + (o.type ? tallOf(o.type) : o.cr ? 74 - SQUAT_H : 74); if (z > hi + 8 + size || z < lo - 8 - size) return; } // выше головы или под ногами
         if (b.w.pierce) { b.hit.add(o); this.strike(o, b, 0, 0); } else { t = k; target = o; wall = false; }
       };
       // Купол ловит чужие пули снаружи
@@ -1304,7 +1311,7 @@ export class Room {
         else if (canSpit) {
           e.cd = c.cd;
           const acid = { dmg: 14, spd: 380, life: 1.6 };
-          for (const k of c.fan || [0]) this.shoot(e.x, e.y, direct + k, c.fire ? { dmg: 11, spd: 430, life: 1.5 } : acid, c.fire ? 'fire' : 'acid', null, 0, p.in?.pt != null ? { z: c.fire ? 130 : tallOf(e.type) * .7, to: p.h + 34, d } : null);
+          for (const k of c.fan || [0]) this.shoot(e.x, e.y, direct + k, c.fire ? { dmg: 11, spd: 430, life: 1.5 } : acid, c.fire ? 'fire' : 'acid', null, 0, p.in?.pt != null ? { z: c.fire ? 130 : tallOf(e.type) * .7, to: p.h + (p.cr ? 20 : 34), d } : null);
           if (c.fire) for (const [q, w] of [[0, 0], [1, -110], [1, 110]]) { const x = p.x + Math.cos(direct + 1.57) * w + Math.cos(direct) * q * 60, y = p.y + Math.sin(direct + 1.57) * w + Math.sin(direct) * q * 60; this.zones.push({ x, y, r: 125, dmg: 26, t: 1.15 }); this.ev.push(['z', x | 0, y | 0, 125, 1.15, 1]); } // земля горит: круги видно заранее
           this.brood(e, c);
         }
@@ -1344,7 +1351,7 @@ export class Room {
         const g = this.held(p);
         return [p.id, r(p.x), r(p.y), a(p.ang || 0), Math.ceil(p.hp), p.st, g ? g.w : SLOTS[p.sel - 2],
           p.mt > 0 ? 1 : 0, p.in.l ? 1 : 0, Math.ceil(p.t), a(p.rev), p.inv > 0 ? 1 : 0, p.rl > 0 ? Math.max(.01, a(1 - p.rl / WEAPONS[g.w].rl)) : 0, a(p.use),
-          (p.burn > 0 ? 1 : 0) + (p.cold > .3 ? 2 : 0) + (p.nv > 0 ? 8 : 0) + (p.guard ? 16 : 0), Math.ceil(p.ab), p.fix, p.carry ? 1 : 0, Math.ceil(p.ar), r(p.h), a(p.in.pt || 0)];
+          (p.burn > 0 ? 1 : 0) + (p.cold > .3 ? 2 : 0) + (p.nv > 0 ? 8 : 0) + (p.guard ? 16 : 0) + (p.cr ? 32 : 0) + (p.run ? 64 : 0), Math.ceil(p.ab), p.fix, p.carry ? 1 : 0, Math.ceil(p.ar), r(p.h), a(p.in.pt || 0)];
       }),
       e: this.enemies.map(e => [e.id, e.type, r(e.x), r(e.y), a(e.ang), a(e.hp / e.max), (e.burn > 0 ? 1 : 0) + (e.cold > .3 ? 2 : 0) + (e.ice > 0 ? 4 : 0)]),
       c: crates,
@@ -1360,7 +1367,7 @@ export class Room {
   }
   me(id) {
     const p = this.players.get(id), a2 = v => Math.floor(v * 100) / 100;
-    return { fc: p.fc, x: p.x, y: p.y, v: p.mul, sel: p.sel, slots: p.slots, rl: p.rl, it: p.it, nades: p.nades, smk: p.smk, nv: Math.ceil(p.nv), ch: a2(p.ch), ab: Math.ceil(p.ab), tur: p.tur ? a2(p.tur.hp / p.tur.max) : 0, sp: p.sp && { w: p.sp.w, t: Math.ceil(p.sp.t) } };
+    return { fc: p.fc, x: p.x, y: p.y, v: p.mul, sel: p.sel, slots: p.slots, rl: p.rl, it: p.it, nades: p.nades, smk: p.smk, nv: Math.ceil(p.nv), ch: a2(p.ch), stam: a2(p.stam / STAMINA), tired: p.tired, ab: Math.ceil(p.ab), tur: p.tur ? a2(p.tur.hp / p.tur.max) : 0, sp: p.sp && { w: p.sp.w, t: Math.ceil(p.sp.t) } };
   }
   roster() { return [...this.players.values()].map(p => [p.id, p.name, p.cls, p.team, p.k, p.d]); }
 }

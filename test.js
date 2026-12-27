@@ -35,6 +35,12 @@ for (const map of Object.keys(MAPS)) { // ящики всегда на своб�
   r.fire(p, r.gun('salute'), w, { f: true }, 1 / 30); assert.equal(r.bullets.length, 4); for (let i = 0; i < 12; i++) r.stepBullets(1 / 30);
   const ys = [...new Set(r.bullets.map(b => Math.round(b.y)))], zs = [...new Set(r.bullets.map(b => Math.round(b.z)))]; assert.equal(ys.length, 2); assert.equal(zs.length, 2); assert.equal(Math.abs(ys[0] - ys[1]), 2 * w.quad); assert.equal(Math.abs(zs[0] - zs[1]), 2 * w.quad); assert(r.bullets.every(b => b.x === r.bullets[0].x), 'летят вровень');
 }
+{ // бег тратит выносливость и быстрее шага, присед медленнее; выдохшийся не бежит
+  const r = new Room('pve', 'port'); r.join(1, 'Б', 'spec'); r.phase = 'play'; r.walls = []; r.crates = []; r.box = null; const p = r.players.get(1);
+  const go = (keys, sec) => { Object.assign(p, { x: 500, y: 500, lx: 500, ly: 500 }); Object.assign(p.in, { mx: 1, my: 0, pos: false, c: false, run: false, f: false }, keys); const n = sec * 30, x = p.x; for (let i = 0; i < n; i++) r.stepPlayer ? r.stepPlayer(p, 1 / 30) : r.step(1 / 30); return p.x - x; };
+  const walk = go({}, 1); p.stam = 5; go({ run: true }, .2); const run = go({ run: true }, 1), sq = (go({ c: true }, .2), go({ c: true }, 1)); assert(run > walk * 1.3, `бег ${run} шаг ${walk}`); assert(sq < walk * .65, `присед ${sq}`);
+  p.stam = 5; go({ run: true }, 6); assert(p.tired && !p.run, 'выдохся'); Object.assign(p.in, { mx: 0, run: false }); for (let i = 0; i < 200; i++) r.stepPlayer ? r.stepPlayer(p, 1 / 30) : r.step(1 / 30); assert(!p.tired && p.stam > 4, 'отдышался');
+}
 { // укрытие: издалека не пробить, прижавшись можно стрелять поверх
   const duel = (ax, bx) => {
     const r = new Room('pvp', 'port', false, () => .5);
