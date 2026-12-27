@@ -528,6 +528,10 @@ function phase(id, x, y) { // фаза шага растёт с пройденн
   const w = walk.get(id) || { x, y, s: 0 }; w.s += Math.min(20, Math.hypot(x - w.x, y - w.y)) * .12; w.x = x; w.y = y; walk.set(id, w); return w.s;
 }
 /* ---------- 3D-кадр: камера за плечом, прицел по центру экрана ---------- */
+let viewMode = +(localStorage.view || 0) % 3, hop = 0, hopV = 0; // вид: 0 из-за плеча, 1 из глаз, 2 спереди. Прыжок пока виден только самому игроку
+binds.Space ??= 'KeyV';
+const jump = () => { if (hop <= 0 && me && !snaps.at(-1)?.P.get(my)?.[5]) hopV = 5.2; };
+addEventListener('keydown', e => { if (!hi || picking || asking) return; if (e.code === 'F5') { e.preventDefault(); viewMode = (viewMode + 1) % 3; localStorage.view = viewMode; say(['Вид из-за плеча', 'Вид из глаз', 'Вид спереди'][viewMode]); } if (e.code === 'Space' && !actOf('Space')) { e.preventDefault(); jump(); } });
 const dbg = window.__game = { foes: [], V3, ev: e => onEvent(e), get pos() { return pos; }, get ms() { return slow; }, get sharp() { return sharp; } }; // для проверок: враги только на экране, на бой не влияют
 let aimPt = { x: 0, y: 0, hit: false }, foes3 = [], fireHeld = false, kicks = new Map(), scareAt = -1e9;
 const reach = () => { const c = roster.get(my)?.cls; return (keys.has('KeyQ') && (c === 'titan' || c === 'jester')) || (keys.has('KeyG') && c === 'spartan' && !nk) ? 800 : 560; };
@@ -552,9 +556,9 @@ function frame(now) {
   if (!mine[5] && !last.st[9]) { const i = inp(); movePlayer(pos, i.mx, i.my, cls, me.v, walls(), dt); }
   if (cv.width !== (w * D | 0) || cv.height !== (h * D | 0)) { cv.width = w * D | 0; cv.height = h * D | 0; }
   g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, w, h); shake *= .88;
-  const wl = walls(), gun = me.sel < 2 || me.sel === 6; V3.camera(pos, wl, dt, shake, mouse.r && gun && !me.tur, mine[5]);
+  const wl = walls(), gun = me.sel < 2 || me.sel === 6; hopV -= 14 * dt; hop = Math.max(0, hop + hopV * dt); if (!hop && hopV < 0) hopV = 0; V3.camera(pos, wl, dt, shake, mouse.r && gun && !me.tur, mine[5], viewMode, hop);
   const E = lerpAll('E'), F = []; for (const [id, b] of E.B) { const a = E.A.get(id) || b; F.push([a[2] + (b[2] - a[2]) * E.k, a[3] + (b[3] - a[3]) * E.k, mixA(a[4], b[4], Math.min(1, E.k)), b[1], id, b[5], b[6]]); } F.push(...dbg.foes); foes3 = F;
-  aimPt = V3.target(wl, F, pos); if (touch) { const item = me.sel > 1 && me.sel < 6; mouse.l = !item && (fireHeld || (aimPt.hit && last.st[0] === 'play')) || held.has('mate'); if (mouse.l) tap.l = true; }
+  aimPt = viewMode === 2 ? { x: pos.x + Math.cos(V3.look.yaw) * 900, y: pos.y + Math.sin(V3.look.yaw) * 900, hit: false } : V3.target(wl, F, pos); if (touch) { const item = me.sel > 1 && me.sel < 6; mouse.l = !item && (fireHeld || (aimPt.hit && last.st[0] === 'play')) || held.has('mate'); if (mouse.l) tap.l = true; }
   V3.begin(hi.map, wl, hi.map + last.st[8]);
   for (const [, k, x, y, v] of last.c) { const q = Math.sin(now / 400 + x) * .06; k === 'miracle' ? V3.solid('orb', x, 1 + q, y, .35, .35, .35, '#ffd23c', 2.5, now / 600, true) : k === 'drop' ? V3.solid('crate', x, .5 + q, y, .8, .14, .22, '#5d666f', .3, now / 700) : V3.solid('crate', x, .32, y, .78, .56, .56, V3.CRATE[k] || '#777', .22, x); if (Math.hypot(x - pos.x, y - pos.y) < 170) tag(x, y, 1.25, SHORT[v] || CN[k] || '', '#ffe9a8', w, h); }
   for (const o of last.o) { const [k, x, y, v, q, f] = o; if (k === 'zone') { V3.circle(x, y, ZONE, q ? '#5fd38a' : '#ffd23c', .10); tag(x, y, 1.6, `${Math.floor(v * 100)}%`, '#ffd23c', w, h); } else if (k === 'strike') V3.circle(x, y, STRIKE, '#ff5a3c', .14 + Math.sin(now / 90) * .05); else if (k === 'smoke') { for (let i = 0; i < 2; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (f || PUFF); V3.spark(x + Math.cos(a) * r, .4 + Math.random() * 1.6, y + Math.sin(a) * r, 0, .3, 0, 1.6, 3.2, '#8c9298', 1); } } else if (k === 'npc') { V3.hero('shooter', x, y, 0, now / 300, 0, 0, 0, true); tag(x, y, 2.2, q ? 'Выживший' : 'Выживший: F', '#ffe9a8', w, h, v); }
@@ -567,7 +571,7 @@ function frame(now) {
   const P = lerpAll('P'), people = [];
   for (const [id, b] of P.B) { const info = roster.get(id); if (!info) continue; const a = P.A.get(id) || b, self = id === my, k = Math.hypot(b[1] - a[1], b[2] - a[2]) > 150 ? 1 : P.k, p = { id, x: self ? pos.x : a[1] + (b[1] - a[1]) * k, y: self ? pos.y : a[2] + (b[2] - a[2]) * k, ang: self && !b[5] ? aim() : mixA(a[3], b[3], Math.min(1, k)), st: b[5], team: info.team }; people.push(p); if (b[5] === 2 && hi.mode === 'pvp') continue;
     const s = phase(id, p.x, p.y), r = kicks.get('p' + id) || { s, run: 0, kick: 0 }, mv = Math.min(1, Math.abs(s - r.s) / Math.max(.004, dt) / 12); r.run += (mv - r.run) * Math.min(1, dt * 10); r.s = s; r.kick *= Math.exp(-dt * 16); if (b[7]) r.kick = 2.2; kicks.set('p' + id, r);
-    if (!(self && mouse.r && gun && innerWidth < 500)) V3.hero(info.cls, p.x, p.y, p.ang, s * .85, r.run, r.kick, b[5] ? 1 : 0, b[11]);
+    if (!(self && viewMode === 1 && !b[5])) V3.hero(info.cls, p.x, p.y, p.ang, s * .85, r.run, r.kick, b[5] ? 1 : 0, b[11], self ? hop : 0);
     if (b[15]) { if (info.cls === 'phantom') { V3.circle(p.x, p.y, DOME, '#48e5ff', .12); const d = V3.dome(p.x, p.y); d.material.opacity = .13 + Math.sin(now / 200) * .03; } if (info.cls === 'shooter') V3.circle(p.x, p.y, AURA * (now / 1500 % 1), '#5fd38a', .1); if (info.cls === 'gunner' || info.cls === 'jugg') V3.circle(p.x, p.y, 34, '#ff9a2a', .3); if (info.cls === 'spartan') for (let j = 0; j < RANK; j++) { const o = (j - (RANK - 1) / 2) * GAP, X = p.x - Math.sin(p.ang) * o, Y = p.y + Math.cos(p.ang) * o; if (o && sees(wl, p.x, p.y, X, Y)) V3.hero('spartan', X, Y, p.ang, now / 90, .6, 0, 0, true); } }
     if (!self) tag(p.x, p.y, 2.25, info.name + (b[5] === 1 ? ` РАНЕН ${b[9]} с` : b[5] === 2 ? ' ПОГИБ' : ''), b[5] ? '#ff8d80' : hi.mode === 'pvp' ? TEAM[info.team] : '#fff', w, h, b[4] / CLASSES[info.cls].hp, b[18] / 100); if (b[14] & 1) fire(p.x, p.y, 1, 0, -.1, 1, 30, 40);
     const was = reloads.get(id) || { v: 0 }; if (was.v > .85 && !b[12]) { play('bolt', p.x, p.y); play('bolt', p.x, p.y, .11); } was.v = b[12]; reloads.set(id, was); }
@@ -720,7 +724,7 @@ function drawBinds() {
 }
 for (const b of document.querySelectorAll('.keys')) b.onclick = () => { asking = ''; panel(false); drawBinds(); $('binds').hidden = false; };
 $('bok').onclick = () => { asking = ''; $('binds').hidden = true; };
-$('breset').onclick = () => { asking = ''; binds = {}; delete localStorage.binds; drawBinds(); abouts(); };
+$('breset').onclick = () => { asking = ''; binds = { Space: 'KeyV' }; delete localStorage.binds; drawBinds(); abouts(); };
 function press(code) {
   keys.add(code); tap[code] = 1;
   if (/^Digit[1-7]$/.test(code)) tap.sel = +code[5];
@@ -745,7 +749,7 @@ addEventListener('wheel', e => {
 });
 function letGo() { keys.clear(); held.clear(); mouse.l = mouse.r = false; move = stick = drag = null; }
 addEventListener('blur', letGo);
-const turn = (dx, dy, k) => { V3.look.yaw += dx * k; V3.look.pitch = Math.max(-1.0, Math.min(.55, V3.look.pitch - dy * k)); };
+const turn = (dx, dy, k) => { V3.look.yaw += dx * k; V3.look.pitch = Math.max(-1.45, Math.min(1.35, V3.look.pitch - dy * k)); };
 addEventListener('mousemove', e => { if (document.pointerLockElement) turn(Math.max(-200, Math.min(200, e.movementX)), Math.max(-200, Math.min(200, e.movementY)), mouse.r ? .0013 : .0023); });
 cv.addEventListener('mousedown', e => { if (!touch && !document.pointerLockElement && snaps.at(-1)?.st[0] !== 'lobby') return grab(); if (e.button === 0) mouse.l = tap.l = true; if (e.button === 2) mouse.r = tap.r = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });

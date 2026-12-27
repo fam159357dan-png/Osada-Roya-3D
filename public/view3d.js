@@ -136,7 +136,7 @@ export function foe(t, x, y, ang, ph, run, kick, cold) {
   if (t === 'nest' || t === 'cocoon') { const k = 1 + Math.sin(time.value * 3 + x) * .05, c = t === 'nest' ? '#6d2f63' : '#7f9040'; solid(t, x, .7 * k, y, k, .9 * k, k, c, .12, 0, true); for (let i = 0; i < 5; i++) solid(t + 'b', x + Math.cos(i * 1.257) * 26, .7 + Math.sin(i * 2.1) * .3, y + Math.sin(i * 1.257) * 26, .22, .22, .22, t === 'nest' ? '#ff5ad0' : '#d6ff5a', 1.6, 0, true); return; }
   const f = FOE[t]; if (!f) return; const c = cold ? [.6, 1.1, 1.7] : f[3]; put(f[0], f[1], f[0] === 'dragon' || f[0] === 'summoner' ? 3 : 96, x, y, ang, f[2], ph, run, kick, 0, c, f[1] === 3 ? 1.5 : 0);
 }
-export function hero(cls, x, y, ang, ph, run, kick, down, ghost) { put(BODY[cls] || 'spec', 0, 24, x, y, ang, 1, ph, run, kick, down, ghost ? [2.2, 1.7, .9] : ONE); }
+export function hero(cls, x, y, ang, ph, run, kick, down, ghost, lift = 0) { put(BODY[cls] || 'spec', 0, 24, x, y, ang, 1, ph, run, kick, down, ghost ? [2.2, 1.7, .9] : ONE, lift); }
 const tr = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: '#fff', fog: false }), 160), tc = new T.Color(); let tn = 0; tr.frustumCulled = false;
 export function tracer(x, y, ux, uy, L, w, col, h = 1.38) { if (tn >= 160) return; M4.compose(P3.set((x - ux * L / 2) * U, h, (y - uy * L / 2) * U), Q.setFromAxisAngle(UP, -Math.atan2(uy, ux)), S3.set(L * U, w, w)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
 
@@ -151,11 +151,14 @@ export function target(walls, foes, from, far = 900) {
   let hit = false; for (const [x, y, , ty] of foes) { const a = (x - cx) * ux + (y - cy) * uy, s = Math.abs((x - cx) * uy - (y - cy) * ux), h = cam.position.y + d.y / l * a * U; if (a > near && a < t && s < ENEMIES[ty].r + 5 && h > -.2 && h < heightOf(ty) + .3) { t = a; hit = true; } }
   return { x: cx + ux * t, y: cy + uy * t, hit };
 }
-export function camera(pos, walls, dt, shake, zoom, down) {
+export function camera(pos, walls, dt, shake, zoom, down, mode = 0, lift = 0) {
   const a = look.yaw, back = (zoom ? 1.5 : 2.75), side = zoom ? .55 : .68, c = Math.cos(a), s = Math.sin(a), cp = Math.cos(look.pitch), hx = pos.x * U - s * side, hz = pos.y * U + c * side, hy = (down ? 1 : 1.82) - look.pitch * .25; let k = 1; const bx = -c * cp * back, bz = -s * cp * back;
   for (const b of walls) if (b.tall) { const q = segRect(pos.x, pos.y, (hx + bx) / U, (hz + bz) / U, b, 7); if (q >= 0) k = Math.min(k, Math.max(.12, q - .06)); }
   cam.position.set(pos.x * U + (hx + bx - pos.x * U) * k, Math.max(.25, hy - Math.sin(look.pitch) * back * k), pos.y * U + (hz + bz - pos.y * U) * k); cam.rotation.set(look.pitch + (Math.random() - .5) * shake * .0022, -a - Math.PI / 2 + (Math.random() - .5) * shake * .0022, 0);
-  const want = zoom ? 46 : 64; if (Math.abs(cam.fov - want) > .1) { cam.fov += (want - cam.fov) * Math.min(1, dt * 10); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  cam.position.y += lift;
+  if (mode === 1 && !down) cam.position.set(pos.x * U + c * .16, 1.66 + lift, pos.y * U + s * .16);
+  if (mode === 2) { let q = 1; for (const b of walls) if (b.tall) { const t = segRect(pos.x, pos.y, pos.x + c * 120, pos.y + s * 120, b, 7); if (t >= 0) q = Math.min(q, Math.max(.25, t - .06)); } cam.position.set(pos.x * U + c * 3 * q, 1.7 + lift, pos.y * U + s * 3 * q); cam.rotation.set(-.08, -a + Math.PI / 2, 0); }
+  const want = zoom ? 46 : mode === 1 ? 74 : 64; if (Math.abs(cam.fov - want) > .1) { cam.fov += (want - cam.fov) * Math.min(1, dt * 10); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 }
 export function project(x, h, y, w, hh) { const p = P3.set(x * U, h, y * U).project(cam); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * hh, on: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.1, behind: p.z >= 1, sx: p.x }; }
 
