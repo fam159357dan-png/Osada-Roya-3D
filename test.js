@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { Host } from './host.js';
 import { Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, movePlayer, groundAt, LOW_H, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
-// node test.js - всё сразу; node test.js rules | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
+// node test.js - всё сразу; node test.js rules (или logic и maps [карта]) | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
 const part = process.argv[2], DT = 1 / 30, run = (r, s) => { for (let i = 0; i < s * 30; i++) { r.step(DT); r.ev = []; } };
 const a100 = v => Math.round(v * 100) / 100, idle = { mx: 0, my: 0, ang: 0 };
 
-if (!part || part === 'rules') {
-for (const map of Object.keys(MAPS)) { // ящики всегда на свободном месте, вся карта проходима
+if (!part || part === 'rules' || part === 'maps') for (const map of Object.keys(MAPS).filter(m => !process.argv[3] || m === process.argv[3])) { // ящики всегда на свободном месте, вся карта проходима
   const r = new Room('pve', map, true);
   if (MAPS[map].doors) { r.walls = MAPS[map].walls; r.flow = new Flow(r.walls, 18); }
   for (let i = 0; i < 100; i++) {
@@ -16,6 +15,7 @@ for (const map of Object.keys(MAPS)) { // ящики всегда на своб�
   r.flow.update([map === 'base' ? { x: 180, y: 180 } : { x: W / 2, y: H / 2 - 100 }]);
   r.flow.d.forEach((d, i) => assert(r.flow.blocked[i] || d < Infinity, `замкнутое место на карте ${map}, клетка ${i}`));
 }
+if (!part || part === 'rules' || part === 'logic') {
 { // места и команды
   const r = new Room('pvp', 'port');
   for (let i = 1; i <= 6; i++) assert(r.join(i, 'p' + i, 'spec'));

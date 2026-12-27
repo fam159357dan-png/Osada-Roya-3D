@@ -103,7 +103,7 @@ function onMsg(m) {
   if (m.t === 'bye') { bye = true; $('err').textContent = m.text; return; }
   if (m.t === 'err') { hi ? say(m.text) : $('err').textContent = m.text; }
   else if (m.t === 'hi') {
-    hi = m; my = m.id; snaps = []; pos = null; clock.play = 0; late.length = 0; sharp = 1; slow = 0; bullets.clear(); reloads.clear(); nades = []; parts = [];
+    hi = m; my = m.id; snaps = []; pos = null; clock.play = 0; late.length = 0; sharp = 1; slow = 0; bullets.clear(); reloads.clear(); nades = []; stuck = []; parts = [];
     history.replaceState(null, '', '?room=' + m.code);
     paintGround();
     $('hud').hidden = false; if (!picking) { $('menu').hidden = true; document.activeElement?.blur(); }
@@ -188,15 +188,16 @@ function onEvent(e) {
     if (pellet) return;
     SHOT[kind] ? snd(x, y, ...SHOT[kind]) : play(kind, x, y);
     const s = Math.hypot(vx, vy);
-    if (owner && kind !== 'pike') { flash(x + vx / s * 34, y + vy / s * 34, WEAPONS[kind].splash ? 190 : 120, .07); if (mz && !WEAPONS[kind].pierce) { const X = mz.x * 40, Y = mz.z * 40; for (let i = 0; i < 3; i++) V3.spark(X, mz.y, Y, vx * .08 + (Math.random() - .5) * 60, e[11] * .002 + Math.random() * .3, vy * .08 + (Math.random() - .5) * 60, .05 + Math.random() * .05, .22 + Math.random() * .16, '#ffcf70'); } if (owner === my) shake = Math.max(shake, WEAPONS[kind].splash || kind === 'shotgun' ? 5 : 1.5); }
+    if (owner && kind !== 'pike') { const W1 = WEAPONS[kind]; flash(x + vx / s * 34, y + vy / s * 34, owner === my && viewMode === 1 ? 9 : W1.splash ? 190 : 120, .07);
+      if (mz && (!W1.pierce || kind === 'rail')) V3.muzzle(mz, vx, e[11] || 0, vy, kind, W1.splash || kind === 'shotgun' || kind === 'rail' ? 1.7 : 1); if (mz && BRASS.has(kind)) V3.shell(mz, vx, vy, kind === 'shotgun');
+      if (owner === my) shake = Math.max(shake, W1.splash || kind === 'shotgun' ? 5 : 1.5); }
   } else if (k === 'h') {
-    bullets.delete(a);
+    const B = bullets.get(a), kind = B?.kind, hz = e[6] ?? 44; bullets.delete(a);
     if (d === 4) return;
     if (d === 3) {
-      flash(b, c, e[5] * 3, .22); burst(b, c, 16, '#ffb347', 330, 4, (e[6] ?? 30) / 40 + .3); burst(b, c, 8, '#777777', 150, 7, (e[6] ?? 30) / 40 + .3);
+      flash(b, c, e[5] * 3, .22); V3.boom(b, c, (e[6] ?? 30) / 40 + .3, Math.min(170, e[5]), kind === 'nova' || kind === 'salute' ? kind : 'fire', kind === 'salute' ? FW[B.j % 4] : undefined);
       play('boom', b, c); shake = Math.max(shake, 4);
-      stain(b, c, e[5] * .3, 'rgba(10,8,6,.35)', 1);
-    } else if (d === 0) { burst(b, c, 4, '#ffd98a', 200, 2, (e[6] ?? 44) / 40); }
+    } else if (d === 0) { const q = B && wallAt(b, c, B.vx, B.vy, hz); V3.impact(q?.x ?? b, Math.max(.04, hz / 40), q?.y ?? c, q?.n, GLOWS[kind] || null, !!q); if (!q && hz < 4) V3.mark(b, 0, c, 0, 1, 0, .16, 2); }
     else { burst(b, c, 6, d === 2 ? '#a6e22e' : '#b3201c', 190, 3, (e[6] ?? 44) / 40); snd(b, c, .05, .08, 700); if (Math.random() < .4) stain(b, c, 5, d === 2 ? '#7fae22aa' : '#7a1512aa', 3); }
   } else if (k === 'k') {
     const red = a === 'player' || ENEMIES[a].red, big = ENEMIES[a]?.heavy, r = big ? 60 : 20;
@@ -224,17 +225,27 @@ function onEvent(e) {
   else if (k === 'g') { heroes.get(e[7])?.do('throw', .62, e[6] === 2 ? 'smoke' : 'nade'); nades.push({ x0: a, y0: b, x: c, y: d, T: e[5], age: 0, smoke: e[6] === 2 }); snd(a, b, .06, .15, 3000); }
   else if (k === 'u' && b === 'miracle') { if (pos) snd(pos.x, pos.y, .14, .9, 600, 1200, 'triangle'); }
   else if (k === 'u' && b === 'defib') { const p = snaps.at(-1).P.get(a); if (p) { snd(p[1], p[2], .25, .35, 7000, 60); flash(p[1], p[2], 160, .2); } }
-  else if (k === 'u') { const p = snaps.at(-1).P.get(a); if (p) snd(p[1], p[2], .08, .2, 800, 700, 'triangle'); }
+  else if (k === 'u') { const p = snaps.at(-1).P.get(a); if (p && (b === 'med' || b === 'syr')) for (let i = 0; i < 9; i++) V3.spark(p[1] + between(-20, 20), between(.5, 1.7), p[2] + between(-20, 20), 0, between(.2, .7), 0, between(.7, 1.2), between(.12, .22), '#6dff9a', V3.K.heal); if (p) snd(p[1], p[2], .08, .2, 800, 700, 'triangle'); }
   else if (k === 'o') { heroes.get(a)?.flinch(); if (a === my) { shake = 7; hurtAt = performance.now(); } }
   else if (k === 't') say(a);
   else if (k === 'n') { nades.push({ x0: a, y0: b, x: c, y: d, T: e[5], age: 0, piano: true }); snd(a, b, .2, .9, 900, 220, 'triangle'); }
   else if (k === 'j') { scareAt = performance.now(); if (pos) snd(pos.x, pos.y, .22, .9, 2600, 700, 'sawtooth'); }
-  else if (k === 'y') { for (let i = 0; i < 40; i++) { const q = i / 40 * TAU; V3.spark(a + Math.cos(q) * 34, 1.3 + Math.sin(q) * 1.1, b, Math.cos(q) * 40, Math.sin(q), 0, .9, .35, i % 2 ? '#48e5ff' : '#9a6bff'); } flash(a, b, 320, .5); snd(a, b, .16, .7, 900, 300, 'sine'); }
+  else if (k === 'y') { for (let i = 0; i < 40; i++) { const q = i / 40 * TAU; V3.spark(a + Math.cos(q) * 34, 1.3 + Math.sin(q) * 1.1, b, Math.cos(q) * 40, Math.sin(q), 0, .9, .35, i % 2 ? '#48e5ff' : '#9a6bff', V3.K.star); } flash(a, b, 320, .5); snd(a, b, .16, .7, 900, 300, 'sine'); }
 }
 let hurtAt = -1e9;
 const flash = (x, y, r, life) => lights.push({ x, y, r, life, max: life });
-function burst(x, y, n, col, v, size, h = 1.1) { V3.puff(x, y, n, col, v, size * .035, h, /^#(b3|a0|7a|77)/.test(col) ? 1 : 0); }
-const stain = () => {};
+function burst(x, y, n, col, v, size, h = 1.1) { const k = /^#(b3|a0)/.test(col) ? V3.K.blood : col === '#a6e22e' ? V3.K.acid : /^#(7|5)/.test(col) ? V3.K.smoke : V3.K.streak; V3.puff(x, y, n, col, v, size * (k === V3.K.streak ? .13 : k === V3.K.smoke ? .07 : .045), h, k); if (k === V3.K.blood) V3.puff(x, y, 2, '#6b1512', v * .3, .22, h, V3.K.smoke); }
+// Пятно на земле: кровь, слизь или копоть
+const stain = (x, y, r, col) => V3.mark(x, 0, y, 0, 1, 0, Math.max(.35, r / 14), /^rgba/.test(col) ? 0 : 1, /^rgba/.test(col) ? '#ffffff' : /^#[67][ab]1/.test(col) ? '#7a1210' : '#8fbf2a', .85);
+// Свои гильзы у пороховых стволов, свой цвет попаданий у лучевых
+const BRASS = new Set(['ak', 'carbine', 'lmg', 'smg', 'uzi', 'shotgun', 'minigun', 'rotor', 'turret']), GLOWS = { blaster: '#48e5ff', rail: '#b79bff', nova: '#5dffa0', acid: '#c8ff3a' };
+// Какой гранью высокой стены остановлена пуля: точка и нормаль
+function wallAt(x, y, vx, vy, z) {
+  const l = Math.hypot(vx, vy) || 1, ux = vx / l, uy = vy / l, ox = x - ux * 50, oy = y - uy * 50; let best = 72, hit = null;
+  for (const b of walls()) { if (!b.tall || z > 104) continue; const tx = ux ? ((ux > 0 ? b.x : b.x + b.w) - ox) / ux : -1e9, ty = uy ? ((uy > 0 ? b.y : b.y + b.h) - oy) / uy : -1e9, t = Math.max(tx, ty), X = ox + ux * t, Y = oy + uy * t; if (t < 0 || t > best || X < b.x - .5 || X > b.x + b.w + .5 || Y < b.y - .5 || Y > b.y + b.h + .5) continue; best = t; hit = { x: X, y: Y, n: tx > ty ? [-Math.sign(ux), 0, 0] : [0, 0, -Math.sign(uy)] }; }
+  return hit;
+}
+let stuck = []; const between = (a, b) => a + Math.random() * (b - a);
 
 /* ---------- карта ---------- */
 const paintGround = () => {};
@@ -570,13 +581,13 @@ function frame(now) {
   pos.vx = (pos.vx || 0) * .7 + (pos.x - ox) / Math.max(dt, .004) * .3; pos.vy = (pos.vy || 0) * .7 + (pos.y - oy) / Math.max(dt, .004) * .3;
   if (cv.width !== (w * D | 0) || cv.height !== (h * D | 0)) { cv.width = w * D | 0; cv.height = h * D | 0; }
   g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, w, h); shake *= .88;
-  const wl = walls(), gun = me.sel < 2 || me.sel === 6; V3.camera(pos, wl, dt, shake, mouse.r && gun && !me.tur, mine[5], viewMode, (pos.h || 0) / 40 - (pos.sq = (pos.sq || 0) + ((squat && !mine[5] ? .44 : 0) - (pos.sq || 0)) * Math.min(1, dt * 11)), !!(mine[14] & 64));
+  const wl = walls(), gun = me.sel < 2 || me.sel === 6; V3.camera(pos, wl, dt, shake, mine[5], viewMode, (pos.h || 0) / 40 - (pos.sq = (pos.sq || 0) + ((squat && !mine[5] ? .44 : 0) - (pos.sq || 0)) * Math.min(1, dt * 11)), !!(mine[14] & 64));
   const E = lerpAll('E'), F = []; for (const [id, b] of E.B) { const a = E.A.get(id) || b; F.push([a[2] + (b[2] - a[2]) * E.k, a[3] + (b[3] - a[3]) * E.k, mixA(a[4], b[4], Math.min(1, E.k)), b[1], id, b[5], b[6]]); } F.push(...dbg.foes); foes3 = F;
   aimPt = viewMode === 2 ? { x: pos.x + Math.cos(V3.look.yaw) * 900, y: pos.y + Math.sin(V3.look.yaw) * 900, z: (pos.h || 0) + EYE_H + Math.tan(V3.look.pitch) * 900, hit: false } : V3.target(wl, F, pos); if (touch) { const item = me.sel > 1 && me.sel < 6; mouse.l = !item && (fireHeld || (aimPt.hit && last.st[0] === 'play')) || held.has('mate'); if (mouse.l) tap.l = true; }
   V3.begin(hi.map, wl, hi.map + last.st[8]);
   for (const [, k, x, y, v] of last.c) { const q = Math.sin(now / 400 + x) * .06; k === 'miracle' ? V3.item('miracle', x, 1.05 + q, y, now / 600) || V3.solid('orb', x, 1 + q, y, .35, .35, .35, '#ffd23c', 2.5, now / 600, true) : k === 'drop' ? (V3.circle(x, y, 24, WEAPONS[v]?.special ? '#d77bff' : '#ffd9a8', .16), lying(v, x, .07, y)) || V3.solid('crate', x, .5 + q, y, .8, .14, .22, '#5d666f', .3, now / 700) : V3.item('c_' + k, x, 0, y, (x * 7 + y) % 6.28) || V3.solid('crate', x, .32, y, .78, .56, .56, V3.CRATE[k] || '#777', .22, x); if (Math.hypot(x - pos.x, y - pos.y) < 170) tag(x, y, 1.25, SHORT[v] || CN[k] || '', '#ffe9a8', w, h); }
   for (const [, k, x, y, v] of last.c) if ((k === 'gun' || k === 'special') && v) lying(v, x, k === 'gun' ? .50 : .62, y, (x * 7 + y) % 6.28);
-  for (const o of last.o) { const [k, x, y, v, q, f] = o; if (k === 'zone') { V3.circle(x, y, ZONE, q ? '#5fd38a' : '#ffd23c', .10); tag(x, y, 1.6, `${Math.floor(v * 100)}%`, '#ffd23c', w, h); } else if (k === 'strike') V3.circle(x, y, STRIKE, '#ff5a3c', .14 + Math.sin(now / 90) * .05); else if (k === 'smoke') { for (let i = 0; i < 2; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (f || PUFF); V3.spark(x + Math.cos(a) * r, .4 + Math.random() * 1.6, y + Math.sin(a) * r, 0, .3, 0, 1.6, 3.2, '#8c9298', 1); } } else if (k === 'npc') { V3.hero('shooter', x, y, 0, now / 300, 0, 0, 0, true); tag(x, y, 2.2, q ? 'Выживший' : 'Выживший: F', '#ffe9a8', w, h, v); }
+  for (const o of last.o) { const [k, x, y, v, q, f] = o; if (k === 'zone') { V3.circle(x, y, ZONE, q ? '#5fd38a' : '#ffd23c', .10); tag(x, y, 1.6, `${Math.floor(v * 100)}%`, '#ffd23c', w, h); } else if (k === 'strike') V3.circle(x, y, STRIKE, '#ff5a3c', .14 + Math.sin(now / 90) * .05); else if (k === 'smoke') { { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * (f || PUFF); V3.spark(x + Math.cos(a) * r, .4 + Math.random() * 1.6, y + Math.sin(a) * r, between(-12, 12), .1, between(-12, 12), 2.2, 1.9, '#a3a9ae', V3.K.smoke); } } else if (k === 'npc') { V3.hero('shooter', x, y, 0, now / 300, 0, 0, 0, true); tag(x, y, 2.2, q ? 'Выживший' : 'Выживший: F', '#ffe9a8', w, h, v); }
     else if (THING[k]) { const [c, a, b, d] = THING[k], on = k === 'gen' ? v >= 1 : true; V3.item(k, x, 0, y, k === 'cart' ? q : 0, 1) || V3.solid(k, x, b / 2, y, a, b, d, c, on && (k === 'core' || k === 'gen' || k === 'cell' || k === 'lever') ? .9 : .06, k === 'cart' ? q : 0); if (k === 'tur') { const t = last.p.find(p => p[6] === 'turret' && Math.hypot(p[1] - x, p[2] - y) < 12), a2 = t ? (t[0] === my ? aim() : t[3]) : 0; V3.item('turbar', x, 1.15, y, a2) || V3.solid('barrel', x + Math.cos(a2) * 26, 1.15, y + Math.sin(a2) * 26, 1.5, .16, .3, '#23282e', 0, a2); } if (k === 'cart') tag(x, y, 1.9, `Платформа ${Math.ceil(f * 100)}%`, '#48e5ff', w, h, f); } }
   for (const [x, y, a, t, id, hp, fl] of F) { const s = phase('e' + id, x, y), pr = kicks.get(id) || { s: 0, run: 0 }, mv = Math.min(1, Math.abs(s - pr.s) / Math.max(.004, dt) / 5); pr.run += (mv - pr.run) * Math.min(1, dt * 8); pr.s = s; kicks.set(id, pr);
     V3.foe(t, x, y, a, s * (ENEMIES[t].big ? .55 : .9) + id, pr.run, Math.hypot(x - pos.x, y - pos.y) < ENEMIES[t].r + 40 ? Math.max(0, Math.sin(now / 110 + id)) : 0, fl & 4); if (fl & 1) fire(x, y, 1, 0, -.1, 1, 30, 40);
@@ -589,23 +600,29 @@ function frame(now) {
     let H3 = heroes.get(id); if (!H3 || H3.cls !== info.cls) { if (H3) H3.root.visible = false; heroes.set(id, H3 = new Hero(V3.scene, info.cls)); } const far = Math.hypot(p.x - pos.x, p.y - pos.y) > 1700;
     if (!self) { H3.vx = (H3.vx || 0) * .8 + (p.x - (H3.lx ?? p.x)) / Math.max(dt, .004) * .2; H3.vy = (H3.vy || 0) * .8 + (p.y - (H3.ly ?? p.y)) / Math.max(dt, .004) * .2; H3.lx = p.x; H3.ly = p.y; }
     const hh = self ? pos.h || 0 : (a[19] || 0) + ((b[19] || 0) - (a[19] || 0)) * k, gun3 = self && dbg.gun || (b[17] ? 'cell' : b[6]); /* dbg.gun: примерить любое оружие, только на экране */ H3.lastGun = gun3;
-    if (!far) H3.update({ x: p.x, y: p.y, h: hh, ang: p.ang, pitch: self ? tilt() : b[20] || 0, vx: self ? pos.vx : H3.vx, vy: self ? pos.vy : H3.vy, gun: gun3, reload: b[12], fire: H3.shot, down: b[5] > 0, guard: !!(b[14] & 16), air: self ? !!pos.air : hh > 3 && hh !== 36, use: b[13] > 0, crouch: self ? squat : !!(b[14] & 32), sprint: !!(b[14] & 64), fix: b[16] > 0, aim: self && mouse.r && gun, fp: self && viewMode === 1 && !b[5] ? { eye: V3.eyeIn(H3.root, p.ang) } : null }, dt); else H3.root.visible = false; H3.shot = false; H3.seen = now;
+    if (!far) H3.update({ x: p.x, y: p.y, h: hh, ang: p.ang, pitch: self ? tilt() : b[20] || 0, vx: self ? pos.vx : H3.vx, vy: self ? pos.vy : H3.vy, gun: gun3, reload: b[12], fire: H3.shot, down: b[5] > 0, guard: !!(b[14] & 16), air: self ? !!pos.air : hh > 3 && hh !== 36, use: b[13] > 0, crouch: self ? squat : !!(b[14] & 32), sprint: !!(b[14] & 64), fix: b[16] > 0, fp: self && viewMode === 1 && !b[5] ? { eye: V3.eyeIn(H3.root, p.ang) } : null }, dt); else H3.root.visible = false; H3.shot = false; H3.seen = now;
+    if (b[14] & 64 && !b[5] && hh < 3 && Math.random() < .22) V3.spark(p.x, .07, p.y, between(-20, 20), .25, between(-20, 20), .7, .2, '#8f8474', V3.K.smoke);
     if (b[15]) { if (info.cls === 'phantom') { V3.circle(p.x, p.y, DOME, '#48e5ff', .12); const d = V3.dome(p.x, p.y); d.material.opacity = .13 + Math.sin(now / 200) * .03; } if (info.cls === 'shooter') V3.circle(p.x, p.y, AURA * (now / 1500 % 1), '#5fd38a', .1); if (info.cls === 'gunner' || info.cls === 'jugg') V3.circle(p.x, p.y, 34, '#ff9a2a', .3); if (info.cls === 'spartan') for (let j = 0; j < RANK; j++) { const o = (j - (RANK - 1) / 2) * GAP, X = p.x - Math.sin(p.ang) * o, Y = p.y + Math.cos(p.ang) * o; if (o && sees(wl, p.x, p.y, X, Y)) V3.hero('spartan', X, Y, p.ang, now / 90, .6, 0, 0, true); } }
     if (!self) tag(p.x, p.y, 2.25, info.name + (b[5] === 1 ? ` РАНЕН ${b[9]} с` : b[5] === 2 ? ' ПОГИБ' : ''), b[5] ? '#ff8d80' : hi.mode === 'pvp' ? TEAM[info.team] : '#fff', w, h, b[4] / CLASSES[info.cls].hp, b[18] / 100); if (b[14] & 1) fire(p.x, p.y, 1, 0, -.1, 1, 30, 40);
     const was = reloads.get(id) || { v: 0 }; if (was.v > .85 && !b[12]) { play('bolt', p.x, p.y); play('bolt', p.x, p.y, .11); } was.v = b[12]; reloads.set(id, was); }
   for (const [id, H3] of heroes) if (H3.seen !== now) H3.root.visible = false;
   for (const [id, b] of bullets) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.age += dt; if (b.age > b.life + .15) { bullets.delete(id); continue; }
     const q = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / q, uy = b.vy / q, wp = WEAPONS[b.kind], of = Math.max(0, 1 - b.age * 7), hh = Math.max(.05, b.z / 40 + (b.o ? b.o[2] * of : 0)), BX = b.x + (b.o ? b.o[0] * of : 0), BY = b.y + (b.o ? b.o[1] * of : 0);
-    if (b.kind === 'fire') { fire(b.x, b.y, hh, ux, uy, 1, 90, 260); continue; } if (b.kind === 'acid') { V3.spark(b.x, hh, b.y, 0, 0, 0, .16, .55, '#b8ff30'); continue; }
-    if (b.kind === 'salute') { const s = Math.sin(b.age * 13) * 16 * Math.min(1, b.age * 4), c = FW[b.j % 4], X = BX - uy * s, Y = BY + ux * s, z = Math.max(.1, hh); for (let i = 0; i < 2; i++) V3.spark(X, z, Y, -ux * 60 + (Math.random() - .5) * 50, .2, -uy * 60 + (Math.random() - .5) * 50, .5, .22, c); V3.spark(X, z, Y, 0, 0, 0, .07, .6, '#fff4d0'); continue; }
-    if (wp?.pierce && b.kind !== 'rail') { if (wp.cold) V3.spark(BX, hh, BY, ux * 80, .3, uy * 80, .3, .4 + b.age, '#9fdcff'); else fire(BX, BY, hh, ux, uy, 1, 60, 160); continue; }
-    if (b.kind === 'pike') { V3.tracer3(b.x, hh, b.y, b.vx, b.vz, b.vy, 2.1, .035, '#d8b27a'); continue; }
+    if (b.kind === 'fire') { fire(b.x, b.y, hh, ux, uy, 1, 90, 260); continue; } if (b.kind === 'acid') { V3.spark(b.x, hh, b.y, 0, 0, 0, .09, .42, '#b8ff30', V3.K.acid); if (Math.random() < .6) V3.spark(b.x, hh, b.y, b.vx * .2 + between(-20, 20), 0, b.vy * .2 + between(-20, 20), .45, .13, '#a6e22e', V3.K.acid); continue; }
+    if (b.kind === 'salute') { const s = Math.sin(b.age * 13) * 16 * Math.min(1, b.age * 4), c = FW[b.j % 4], X = BX - uy * s, Y = BY + ux * s, z = Math.max(.1, hh); V3.fly('rocketfw', X, z, Y, b.vx - uy * Math.cos(b.age * 13) * 200, b.vz / 40, b.vy + ux * Math.cos(b.age * 13) * 200, 1.1, b.age * 9); V3.spark(X - ux * 14, z, Y - uy * 14, -ux * 120 + between(-40, 40), between(-.6, .6), -uy * 120 + between(-40, 40), .2, .22, Math.random() < .3 ? '#c99a50' : c, V3.K.streak); if (Math.random() < .5) V3.spark(X - ux * 14, z, Y - uy * 14, 0, 0, 0, .5, .16, c, V3.K.star); if (Math.random() < .35) V3.spark(X - ux * 16, z, Y - uy * 16, 0, 0, 0, .7, .16, '#86807a', V3.K.smoke); continue; }
+    if (wp?.pierce && b.kind !== 'rail') { if (wp.cold) { V3.spark(BX, hh, BY, ux * 120 + between(-40, 40), between(-.2, .5), uy * 120 + between(-40, 40), .4, .14 + b.age * .25, '#bfeaff', V3.K.ice); if (Math.random() < .4) V3.spark(BX, hh, BY, ux * 80, .1, uy * 80, .4, .3 + b.age * .6, '#a9cfe2', V3.K.smoke); } else fire(BX, BY, hh, ux, uy, 1, 60, 160); continue; }
+    if (b.kind === 'pike') { V3.fly('w_spear', b.x, hh, b.y, b.vx, b.vz / 40, b.vy, .95, b.age * 5); V3.tracer3(b.x - ux * 34, hh, b.y - uy * 34, b.vx, b.vz, b.vy, 1.6, .016, '#ffe2b0'); continue; }
+    if (b.kind === 'launcher' || b.kind === 'grom') { V3.fly(b.kind === 'grom' ? 'slug' : 'grenade', BX, hh, BY, b.vx, b.vz / 40, b.vy, 1.5, b.age * 14); if (Math.random() < .8) V3.spark(BX - ux * 6, hh, BY - uy * 6, between(-8, 8), .05, between(-8, 8), between(.4, .8), .11, '#8d8780', V3.K.smoke); V3.spark(BX - ux * 5, hh, BY - uy * 5, 0, 0, 0, .06, b.kind === 'grom' ? .5 : .24, '#ff9a3c', V3.K.glow); if (b.kind === 'launcher') continue; }
+    if (b.kind === 'nova') { V3.spark(BX, hh, BY, 0, 0, 0, .07, .52, '#2dff9a', V3.K.ball); V3.spark(BX, hh, BY, between(-30, 30), between(-.5, .5), between(-30, 30), .3, .07, '#8dffc4', V3.K.ember); }
+    if (b.kind === 'rail') V3.spark(BX, hh, BY, between(-20, 20), between(-.4, .4), between(-20, 20), .5, .09, '#b79bff', V3.K.ember);
     V3.tracer3(BX, hh, BY, b.vx, b.vz, b.vy, Math.min(b.kind === 'rail' ? 320 : wp?.splash ? 22 : 80, b.age * q) / 40, b.kind === 'rail' ? .09 : wp?.splash ? .12 : .026, SM[b.kind] || SM.ak); }
-  nades = nades.filter(n => { if ((n.age += dt) < n.T) return true; if (n.volley) snd(n.x, n.y, .22, .16, 1500, 140); if (n.zone && n.hot) for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * n.zone; fire(n.x + Math.cos(a) * r, n.y + Math.sin(a) * r, .3, 0, 0, 1, 80, 0); } return false; });
+  nades = nades.filter(n => { if ((n.age += dt) < n.T) return true; if (n.volley) { snd(n.x, n.y, .22, .16, 1500, 140); const vx = (n.x - n.x0) / n.T, vy = (n.y - n.y0) / n.T; for (const [q, z] of n.volley) { stuck.push({ x: n.x + q, y: n.y + z, vx, vy, vh: -6 * Math.PI / n.T, till: now + 4500 + Math.random() * 1500 }); V3.spark(n.x + q, .08, n.y + z, 0, .3, 0, .6, .22, '#8a7d6d', V3.K.smoke); } } if (n.zone && n.hot) for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * n.zone; fire(n.x + Math.cos(a) * r, n.y + Math.sin(a) * r, .3, 0, 0, 1, 80, 0); } return false; });
+  stuck = stuck.filter(q => q.till > now); for (const q of stuck) V3.fly('arrow', q.x, .22, q.y, q.vx, q.vh, q.vy, 1.25);
   for (const n of nades) { const k = n.age / n.T, x = n.x0 + (n.x - n.x0) * k, y = n.y0 + (n.y - n.y0) * k; if (n.zone) { V3.circle(n.x, n.y, n.zone, '#ff4a2a', .10 + .12 * k); V3.circle(n.x, n.y, n.zone * k, '#ff8a2a'); continue; }
-    if (n.volley) { V3.circle(n.x, n.y, RAIN, '#ff6b3c', .1); for (const [q, z] of n.volley) { const X = n.x0 + (n.x + q - n.x0) * k, Y = n.y0 + (n.y + z - n.y0) * k, a = Math.atan2(n.y - n.y0, n.x - n.x0); V3.tracer(X, Y, Math.cos(a), Math.sin(a), 24, .03, '#e8d8b0', 1.5 + Math.sin(k * Math.PI) * 6); } continue; }
+    if (n.volley) { V3.circle(n.x, n.y, RAIN, '#ff6b3c', .1); for (const [q, z] of n.volley) { const X = n.x0 + (n.x + q - n.x0) * k, Y = n.y0 + (n.y + z - n.y0) * k; V3.fly('arrow', X, 1.5 * (1 - k) + Math.sin(k * Math.PI) * 6, Y, (n.x - n.x0) / n.T, Math.cos(k * Math.PI) * 6 * Math.PI / n.T, (n.y - n.y0) / n.T, 1.25); } continue; }
     if (n.piano) { const z = 1 + Math.sin(k * Math.PI) * 5; V3.item('piano', x, z - .6, y, now / 260, 1, now / 500) || V3.solid('piano', x, z, y, 2.4, 1.3, 1.1, '#3a1d12', .1, now / 260); V3.solid('keys', x + 20, z, y, .5, .3, 1.1, '#f4efe0', .3, now / 260); fire(x, y, z - .5, 0, 0, 3, 90, 0); V3.circle(n.x, n.y, 220, '#ffd23c', .12); continue; }
-    if (n.rocket) { V3.solid('rk', x, 14 * (1 - k), y, .18, .6, .18, '#e8edf2', .6); fire(x, y, 14 * (1 - k) + .5, 0, 0, 2, 20, 0); continue; } V3.item(n.smoke ? 'smoke' : 'nade', x, .2 + Math.sin(k * Math.PI) * 2, y, now / 90, 1.6, now / 120) || V3.solid('nade', x, .2 + Math.sin(k * Math.PI) * 2, y, .1, .1, .1, n.smoke ? '#aeb6bd' : '#46603a', .2, 0, true); }
+    if (n.rocket) { const z = 14 * (1 - k), vx = (n.x - n.x0) / n.T, vy = (n.y - n.y0) / n.T, l = Math.hypot(vx / 40, 14 / n.T, vy / 40), bx = x - vx / l * .9, by = y - vy / l * .9, bz = z + 14 / n.T / l * .9; V3.fly('missile', x, z, y, vx, -14 / n.T, vy, 1.5, now / 200); fire(bx, by, bz, 0, 0, 2, 20, 0); V3.spark(bx, bz, by, between(-14, 14), 0, between(-14, 14), 1.3, .45, '#8f8a84', V3.K.smoke); continue; }
+    if (Math.random() < .6) V3.spark(x, .2 + Math.sin(k * Math.PI) * 2, y, between(-6, 6), .1, between(-6, 6), .6, n.smoke ? .16 : .07, n.smoke ? '#c4cace' : '#8d8780', V3.K.smoke); if (!n.smoke) V3.spark(x, .28 + Math.sin(k * Math.PI) * 2, y, between(-60, 60), between(0, 1), between(-60, 60), .14, .16, '#ffb35a', V3.K.streak); V3.item(n.smoke ? 'smoke' : 'nade', x, .2 + Math.sin(k * Math.PI) * 2, y, now / 90, 1.6, now / 120) || V3.solid('nade', x, .2 + Math.sin(k * Math.PI) * 2, y, .1, .1, .1, n.smoke ? '#aeb6bd' : '#46603a', .2, 0, true); }
   parts = parts.filter(p => (p.life -= dt) > 0); for (const p of parts) if (p.slash) { const o = people.find(q => q.id === p.slash); if (!o) continue; const m = MELEE[p.kind], k = 1 - p.life / p.max; for (let i = 0; i < 7; i++) { const a = o.ang - m.arc / 2 + m.arc * Math.max(0, k - i * .05); V3.tracer(o.x + Math.cos(a) * m.range * .8, o.y + Math.sin(a) * m.range * .8, -Math.sin(a), Math.cos(a), 12, .05, p.kind === 'slash' ? '#7ff0ff' : '#fff0c8', 1.25); } }
   if (!mine[5] && keys.has('KeyQ') && me.ch >= 1 && CLASSES[cls].ab.aim) { const m = spotAt(), far = cls === 'titan' || cls === 'jester'; if (cls === 'spartan') for (const s of [-1, 1]) { const a = aim(), q = RANK * GAP / 2 * s, L = WEAPONS.pike.spd * WEAPONS.pike.life; V3.tracer(pos.x - Math.sin(a) * q + Math.cos(a) * L, pos.y + Math.cos(a) * q + Math.sin(a) * L, Math.cos(a), Math.sin(a), L, .04, '#ffce6a', .08); } else { const n = far ? strikeTarget(pos.x, pos.y, m.x, m.y) : nadeTarget(wl, pos.x, pos.y, m.x, m.y); V3.circle(n.x, n.y, cls === 'jester' ? 220 : far ? STRIKE : SMOKE, far ? '#ff5a3c' : '#d3d8dc', .15); } }
   if (!mine[5] && keys.has('KeyG') && !me.tur && stock(nk)) { const m = spotAt(), rain = cls === 'spartan' && !nk, n = rain ? strikeTarget(pos.x, pos.y, m.x, m.y) : nadeTarget(wl, pos.x, pos.y, m.x, m.y); V3.circle(n.x, n.y, nk ? PUFF : rain ? RAIN : 150, nk ? '#d3d8dc' : '#ff6b3c', .13); }
@@ -777,7 +794,7 @@ addEventListener('wheel', e => {
 function letGo() { keys.clear(); held.clear(); mouse.l = mouse.r = false; move = stick = drag = null; }
 addEventListener('blur', letGo);
 const turn = (dx, dy, k) => { V3.look.yaw += dx * k; V3.look.pitch = Math.max(-1.45, Math.min(1.35, V3.look.pitch - dy * k)); };
-addEventListener('mousemove', e => { if (document.pointerLockElement) turn(Math.max(-200, Math.min(200, e.movementX)), Math.max(-200, Math.min(200, e.movementY)), mouse.r ? .0013 : .0023); });
+addEventListener('mousemove', e => { if (document.pointerLockElement) turn(Math.max(-200, Math.min(200, e.movementX)), Math.max(-200, Math.min(200, e.movementY)), .0023); });
 cv.addEventListener('mousedown', e => { if (!touch && !document.pointerLockElement && snaps.at(-1)?.st[0] !== 'lobby') return grab(); if (e.button === 0) mouse.l = tap.l = true; if (e.button === 2) mouse.r = tap.r = true; });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
 addEventListener('contextmenu', e => { if (hi) e.preventDefault(); });

@@ -2,6 +2,7 @@
 import * as T from 'three';
 import { W, H, WEAPONS, ENEMIES, MAPS, SECTORS, DOME, SMOKE, PUFF, AURA, STRIKE, RAIN, segRect } from './sim.js';
 import { makeSurfaces } from './surfaces.js';
+import { makeFx } from './fx.js';
 const U = 1 / 40, TAU = Math.PI * 2, V = (x, y, z) => new T.Vector3(x, y, z);
 export let R, scene, cam; let sun, hemi, sky, level, floor, fogDay = new T.Color('#c9a58c'), fogNight = new T.Color('#0a0f18');
 const glow = { value: 1 }, time = { value: 0 };
@@ -104,18 +105,16 @@ function build(map, walls, lab) {
 }
 const doorMat = () => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#1b1d20'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#d9a520'; for (let i = -64; i < 64; i += 32) { x.beginPath(); x.moveTo(i, 64); x.lineTo(i + 16, 64); x.lineTo(i + 80, 0); x.lineTo(i + 64, 0); x.fill(); } const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; return std({ map: t, roughness: .5, emissive: '#d9a520', emissiveMap: t, emissiveIntensity: .25 }); };
 
-/* ---------- частицы: огонь, искры, дым, кровь ---------- */
-const NP = 1800; let pg, pi = 0; const pv = new Float32Array(NP * 3), pl = new Float32Array(NP * 2), pk = new Float32Array(NP);
-function particles() {
-  pg = new T.BufferGeometry(); for (const [k, n] of [['position', 3], ['aC', 4], ['aS', 1]]) pg.setAttribute(k, new T.BufferAttribute(new Float32Array(NP * n), n).setUsage(T.DynamicDrawUsage));
-  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { uP: { value: 600 } }, vertexShader: 'attribute vec4 aC;attribute float aS;varying vec4 c;uniform float uP;void main(){c=aC;vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;c*=smoothstep(.9,3.2,-p.z);gl_PointSize=min(200.,aS*uP/max(.3,-p.z));}', fragmentShader: 'varying vec4 c;void main(){float d=length(gl_PointCoord-.5)*2.;float a=max(0.,1.-d);a*=a*(1.5-.5*a);if(a<.01)discard;float add=c.a<0.?0.:1.;float k=abs(c.a)*a;gl_FragColor=vec4(c.rgb*k,add>0.?0.:k);}' });
-  const p = new T.Points(pg, m); p.frustumCulled = false; p.renderOrder = 5; scene.add(p); pg.userData = m;
+/* ---------- частицы, взрывы, следы, снаряды: fx.js ---------- */
+let fx; export { K } from './fx.js'; export let spark, puff, boom, muzzle, shell, impact, mark;
+function particles() { fx = makeFx(T, scene, U); ({ spark, puff, boom, muzzle, shell, impact, mark } = fx); tr.geometry = fx.traceG; tr.material = fx.traceM; tr.renderOrder = 4; }
+// Снаряд носом по скорости: arrow, grenade, slug, missile рисует fx.js, остальное берём из models. Стрел много, они рисуются одним вызовом
+let arrows, an = 0; const nose = V(), head = V(1, 0, 0), roll = new T.Quaternion();
+export function fly(name, x, h, y, vx, vh, vy, s = 1, spin = 0) {
+  Q.setFromUnitVectors(head, nose.set(vx * U, vh, vy * U).normalize()); if (spin) Q.multiply(roll.setFromAxisAngle(head, spin));
+  if (name === 'arrow') { arrows ??= (() => { const m = new T.InstancedMesh(fx.shotG('arrow'), vmat(), 200); m.frustumCulled = false; scene.add(m); return m; })(); if (an < 200) arrows.setMatrixAt(an++, M4.compose(P3.set(x * U, h, y * U), Q, S3.setScalar(s))); return; }
+  const o = thing('f_' + name, () => { const g = new T.Group(); if (name === 'rocketfw' || name === 'w_spear') model(name).then(q => g.add(new T.Mesh(q, vmat()))).catch(() => {}); else g.add(new T.Mesh(fx.shotG(name), vmat())); return g; }); o.position.set(x * U, h, y * U); o.quaternion.copy(Q); o.scale.setScalar(s);
 }
-// kind: 0 светится и гаснет (искра), 1 дым и брызги, 2 пламя: белое, рыжее, красное, затем дым
-export function spark(x, h, y, vx, vh, vy, life, size, col, kind = 0) { const i = pi = (pi + 1) % NP; pg.attributes.position.setXYZ(i, x * U, h, y * U); pv.set([vx * U, vh, vy * U], i * 3); pl[i * 2] = pl[i * 2 + 1] = life; pk[i] = kind; pg.attributes.aS.setX(i, size); col.isColor || (col = new T.Color(col)); pg.attributes.aC.setXYZW(i, col.r, col.g, col.b, kind === 1 ? -.7 : 1); }
-export function puff(x, y, n, col, v, size, h = 1, kind = 0) { const c = new T.Color(col); for (let i = 0; i < Math.min(n, 40); i++) { const a = Math.random() * TAU, s = v * Math.random(); spark(x, h, y, Math.cos(a) * s, Math.random() * v * U * .8, Math.sin(a) * s, .35 + Math.random() * .4, size * (.5 + Math.random()), c, kind); } }
-function stepParts(dt) { const p = pg.attributes.position, c = pg.attributes.aC, s = pg.attributes.aS; for (let i = 0; i < NP; i++) { if (pl[i * 2] <= 0) continue; const l = pl[i * 2] -= dt, k = Math.max(0, l / pl[i * 2 + 1]); if (l <= 0) { s.setX(i, 0); continue; } const q = pk[i]; pv[i * 3 + 1] += (q === 2 ? 2.2 : q === 1 ? -3 : -6) * dt; p.setXYZ(i, p.getX(i) + pv[i * 3] * dt, Math.max(.03, p.getY(i) + pv[i * 3 + 1] * dt), p.getZ(i) + pv[i * 3 + 2] * dt);
-  if (q === 2) { s.setX(i, s.getX(i) * (1 + dt * 1.1)); k > .7 ? c.setXYZW(i, .95, .50, .14, .5) : k > .3 ? c.setXYZW(i, .80 * k + .1, .24 * k, .012, .5 * k) : c.setXYZW(i, .035, .03, .03, -k * .8); } else c.setW(i, q === 1 ? -.75 * k : k); } p.needsUpdate = c.needsUpdate = s.needsUpdate = true; }
 
 /* ---------- запуск ---------- */
 export function init(canvas) {
@@ -148,8 +147,8 @@ export function foe(t, x, y, ang, ph, run, kick, cold) {
 }
 export function hero(cls, x, y, ang, ph, run, kick, down, ghost, lift = 0) { put(BODY[cls] || 'spec', 0, 24, x, y, ang, 1, ph, run, kick, down, ghost ? [2.2, 1.7, .9] : ONE, lift); }
 const tr = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: '#fff', fog: false }), 160), tc = new T.Color(); let tn = 0; tr.frustumCulled = false;
-const tq = new T.Quaternion(), td = V(), tx = V(1, 0, 0); export function tracer3(x, h, y, vx, vh, vy, L, w, col) { if (tn >= 160) return; td.set(vx, vh, vy).normalize(); M4.compose(P3.set(x * U - td.x * L / 2, h - td.y * L / 2, y * U - td.z * L / 2), tq.setFromUnitVectors(tx, td), S3.set(L, w, w)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
-export function tracer(x, y, ux, uy, L, w, col, h = 1.38) { if (tn >= 160) return; M4.compose(P3.set((x - ux * L / 2) * U, h, (y - uy * L / 2) * U), Q.setFromAxisAngle(UP, -Math.atan2(uy, ux)), S3.set(L * U, w, w)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
+const tq = new T.Quaternion(), td = V(), tx = V(1, 0, 0); export function tracer3(x, h, y, vx, vh, vy, L, w, col) { if (tn >= 160) return; td.set(vx, vh, vy).normalize(); M4.compose(P3.set(x * U - td.x * L / 2, h - td.y * L / 2, y * U - td.z * L / 2), tq.setFromUnitVectors(tx, td), S3.set(L, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
+export function tracer(x, y, ux, uy, L, w, col, h = 1.38) { if (tn >= 160) return; M4.compose(P3.set((x - ux * L / 2) * U, h, (y - uy * L / 2) * U), Q.setFromAxisAngle(UP, -Math.atan2(uy, ux)), S3.set(L * U, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
 
 /* ---------- камера ---------- */
 const ray = V();
@@ -162,26 +161,26 @@ const FLOOR = .02; export function target(walls, foes, from, far = 1600) {
   for (const [x, y, , ty] of foes) { const r = ENEMIES[ty].r + 4, ex = ox - x, ey = oy - y, A = dx * dx + dz * dz, B = ex * dx + ey * dz, C = ex * ex + ey * ey - r * r, D = B * B - A * C; if (D < 0) continue; const q = (-B - Math.sqrt(D)) / A; if (q < t0 * .6 || q > t) continue; const h = o.y + d.y * q, fly = ty === 'drakling' ? 1.4 : 0; if (h > fly - .1 && h < heightOf(ty) + .15) { t = q; hit = true; } }
   return { x: ox + dx * t, y: oy + dz * t, z: Math.max(0, (o.y + d.y * t) / U), hit };
 }
-export function camera(pos, walls, dt, shake, zoom, down, mode = 0, lift = 0, fast = false) {
-  const a = look.yaw, back = (zoom ? 1.5 : 2.75), side = zoom ? .55 : .68, c = Math.cos(a), s = Math.sin(a), cp = Math.cos(look.pitch), hx = pos.x * U - s * side, hz = pos.y * U + c * side, hy = (down ? 1 : 1.82) - Math.max(-.6, Math.min(.6, look.pitch)) * .25; let k = 1; const bx = -c * cp * back, bz = -s * cp * back;
+export function camera(pos, walls, dt, shake, down, mode = 0, lift = 0, fast = false) {
+  const a = look.yaw, back = 2.75, side = .68, c = Math.cos(a), s = Math.sin(a), cp = Math.cos(look.pitch), hx = pos.x * U - s * side, hz = pos.y * U + c * side, hy = (down ? 1 : 1.82) - Math.max(-.6, Math.min(.6, look.pitch)) * .25; let k = 1; const bx = -c * cp * back, bz = -s * cp * back;
   for (const b of walls) if (b.tall) { const q = segRect(pos.x, pos.y, (hx + bx) / U, (hz + bz) / U, b, 7); if (q >= 0) k = Math.min(k, Math.max(.12, q - .06)); }
   cam.position.set(pos.x * U + (hx + bx - pos.x * U) * k, Math.max(.25, hy - Math.sin(look.pitch) * back * k), pos.y * U + (hz + bz - pos.y * U) * k); cam.rotation.set(look.pitch + (Math.random() - .5) * shake * .0022, -a - Math.PI / 2 + (Math.random() - .5) * shake * .0022, 0);
   cam.position.y += lift;
   if (mode === 1 && !down) cam.position.set(pos.x * U + c * .10, 1.64 + lift, pos.y * U + s * .10);
   if (mode === 2) { let q = 1; for (const b of walls) if (b.tall) { const t = segRect(pos.x, pos.y, pos.x + c * 120, pos.y + s * 120, b, 7); if (t >= 0) q = Math.min(q, Math.max(.25, t - .06)); } cam.position.set(pos.x * U + c * 3 * q, 1.7 + lift, pos.y * U + s * 3 * q); cam.rotation.set(-.08, -a + Math.PI / 2, 0); }
-  const want = (zoom ? 46 : mode === 1 ? 74 : 64) + (fast ? 9 : 0); if (Math.abs(cam.fov - want) > .1) { cam.fov += (want - cam.fov) * Math.min(1, dt * 10); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  const want = (mode === 1 ? 74 : 64) + (fast ? 9 : 0); if (Math.abs(cam.fov - want) > .1) { cam.fov += (want - cam.fov) * Math.min(1, dt * 10); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 }
 export function project(x, h, y, w, hh) { const p = P3.set(x * U, h, y * U).project(cam); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * hh, on: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.1, behind: p.z >= 1, sx: p.x }; }
 
 /* ---------- кадр ---------- */
-export function begin(map, walls, key) { if (key !== wallKey) { wallKey = key; build(map, walls, map !== 'port'); } for (const k in crowds) crowds[k].n = 0; for (const k in pool) { for (const o of pool[k].a) o.visible = false; pool[k].n = 0; } tn = 0; if (!tr.parent) scene.add(tr); }
+export function begin(map, walls, key) { if (key !== wallKey) { wallKey = key; fx.clear(); build(map, walls, map !== 'port'); } for (const k in crowds) crowds[k].n = 0; for (const k in pool) { for (const o of pool[k].a) o.visible = false; pool[k].n = 0; } tn = 0; if (!tr.parent) scene.add(tr); }
 let tick2 = 0; export function end(dt, pos, ang, night, lights, torchOn, w, h, q) {
-  time.value += dt; stepParts(dt); for (const k in crowds) { const c = crowds[k]; if (c.mesh) { c.mesh.count = c.n; c.mesh.visible = c.n > 0; c.mesh.instanceMatrix.needsUpdate = c.anim.needsUpdate = c.tint.needsUpdate = true; } } tr.count = tn; tr.instanceMatrix.needsUpdate = true; if (tr.instanceColor) tr.instanceColor.needsUpdate = true;
+  time.value += dt; fx.step(dt, R.domElement.height, cam.aspect, night); if (arrows) { arrows.count = an; arrows.visible = an > 0; arrows.instanceMatrix.needsUpdate = true; } an = 0; for (const k in crowds) { const c = crowds[k]; if (c.mesh) { c.mesh.count = c.n; c.mesh.visible = c.n > 0; c.mesh.instanceMatrix.needsUpdate = c.anim.needsUpdate = c.tint.needsUpdate = true; } } tr.count = tn; tr.instanceMatrix.needsUpdate = true; if (tr.instanceColor) tr.instanceColor.needsUpdate = true;
   const n = night ? 1 : 0; sky.material.uniforms.n.value = n; sky.position.copy(cam.position); scene.fog.color.copy(night ? fogNight : fogDay); scene.fog.near = night ? 4 : 12; scene.fog.far = night ? 42 : 95; sun.intensity = night ? .22 : 4.2; sun.color.set(night ? '#7fa0d8' : '#ffb878'); hemi.intensity = night ? .16 : 1.7; scene.environmentIntensity = night ? .05 : .55;
   const sx = Math.round(pos.x * U), sz = Math.round(pos.y * U); sun.target.position.set(sx, 0, sz); sun.position.set(sx - 33, 17, sz + 18); sun.target.updateMatrixWorld();
-  if (torch.visible !== !!night) torch.visible = !!night; torch.intensity = torchOn ? 130 : 0; torch.position.set(pos.x * U, 1.6, pos.y * U); torch.target.position.set(pos.x * U + Math.cos(ang) * 8, 1.0, pos.y * U + Math.sin(ang) * 8); torch.target.updateMatrixWorld();
+  if (torch.visible !== !!night) torch.visible = !!night; torch.intensity = torchOn ? 130 : 0; torch.position.set(pos.x * U + Math.cos(ang) * .95, 1.6, pos.y * U + Math.sin(ang) * .95); /* впереди ствола, иначе засвечивает оружие в руках */ torch.target.position.set(pos.x * U + Math.cos(ang) * 8, 1.0, pos.y * U + Math.sin(ang) * 8); torch.target.updateMatrixWorld();
   lamps.forEach((l, i) => { const s = lights[i]; l.intensity = s ? Math.min(200, s.r) * .16 * Math.max(0, s.life / s.max) : 0; if (s) { l.position.set(s.x * U, s.h || 1.4, s.y * U); l.distance = Math.max(6, s.r * U * 2.2); l.color.set(s.c || '#ffb060'); } });
-  if (R.domElement.width !== (w * q | 0) || R.domElement.height !== (h * q | 0)) { R.setSize(w * q | 0, h * q | 0, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } pg.userData.uniforms.uP.value = R.domElement.height * .8; R.shadowMap.needsUpdate = (tick2 ^= 1) === 0; /* тени через кадр */ R.render(scene, cam);
+  if (R.domElement.width !== (w * q | 0) || R.domElement.height !== (h * q | 0)) { R.setSize(w * q | 0, h * q | 0, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } R.shadowMap.needsUpdate = (tick2 ^= 1) === 0; /* тени через кадр */ R.render(scene, cam);
 }
 const domeG = new T.SphereGeometry(DOME * U, 32, 16, 0, TAU, 0, Math.PI / 2);
 export const dome = (x, y) => { const o = thing('dome', () => new T.Mesh(domeG, new T.MeshBasicMaterial({ color: '#48e5ff', transparent: true, opacity: .15, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }))); o.position.set(x * U, 0, y * U); return o; };
