@@ -1,0 +1,359 @@
+import assert from 'node:assert/strict';
+import { Host } from './host.js';
+import { Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
+// node test.js - всё сразу; node test.js rules | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
+const part = process.argv[2], DT = 1 / 30, run = (r, s) => { for (let i = 0; i < s * 30; i++) { r.step(DT); r.ev = []; } };
+const a100 = v => Math.round(v * 100) / 100, idle = { mx: 0, my: 0, ang: 0 };
+
+if (!part || part === 'rules') {
+for (const map of Object.keys(MAPS)) { // ящики всегда на свободном месте, вся карта проходима
+  const r = new Room('pve', map, true);
+  if (MAPS[map].doors) { r.walls = MAPS[map].walls; r.flow = new Flow(r.walls, 18); }
+  for (let i = 0; i < 100; i++) {
+    r.fillCrates();
+    for (const c of r.crates) assert(!r.walls.some(b => segRect(c.x, c.y, c.x, c.y, b, 30) >= 0), `ящик ${c.k} в стене: ${map}`);
+  }
+  r.flow.update([map === 'base' ? { x: 180, y: 180 } : { x: W / 2, y: H / 2 - 100 }]);
+  r.flow.d.forEach((d, i) => assert(r.flow.blocked[i] || d < Infinity, `замкнутое место на карте ${map}, клетка ${i}`));
+}
+{ // места и команды
+  const r = new Room('pvp', 'port');
+  for (let i = 1; i <= 6; i++) assert(r.join(i, 'p' + i, 'spec'));
+  assert(!r.join(7, 'x', 'spec'));
+  assert.equal([...r.players.values()].filter(p => p.team === 1).length, 3);
+  r.input(1, { mx: 'x', my: null, ang: Infinity, n: {} }); run(r, .1);
+  assert(Number.isFinite(r.players.get(1).x), 'мусор в управлении не ломает бойца');
+}
+{ // укрытие: издалека не пробить, прижавшись можно стрелять поверх
+  const duel = (ax, bx) => {
+    const r = new Room('pvp', 'port', false, () => .5);
+    r.join(1, 'a', 'spec'); r.join(2, 'b', 'spec'); r.start();
+    const a = r.players.get(1), b = r.players.get(2);
+    Object.assign(a, { x: ax, y: 1140, inv: 0 }); Object.assign(b, { x: bx, y: 1140, inv: 0 });
+    r.input(1, { ...idle, f: 1 }); run(r, 1);
+    return CLASSES.spec.hp - b.hp;
+  };
+  assert.equal(duel(900, 1100), 0, 'укрытие защищает');
+  assert(duel(975, 1200) > 0, 'поверх укрытия можно стрелять');
+}
+{ // PvP до 20 очков, затем снова сбор
+  const r = new Room('pvp', 'port');
+  r.join(1, 'a', 'titan'); assert(r.start()); r.join(2, 'b', 'spec'); assert.equal(r.start(), '');
+  const [a, b] = [r.players.get(1), r.players.get(2)];
+  for (let i = 0; i < 20; i++) { b.inv = 0; b.st = 0; b.hp = 1; r.hurtPlayer(b, 5, a); }
+  assert.equal(r.phase, 'end'); assert.equal(r.score[0], 20);
+  run(r, 9); assert.equal(r.phase, 'lobby');
+}
+{ // ранение, помощь, предметы, перезарядка, ящики
+  const r = new Room('pve', 'port');
+  r.join(1, 'a', 'titan'); r.join(2, 'a', 'phantom'); r.start(); r.phase = 'play'; r.queue = ['walker']; r.spawnT = 1e9; r.crates = [];
+  const [a, b] = [r.players.get(1), r.players.get(2)], hold = (id, o, s) => { r.input(id, { ...idle, ...o }); run(r, s); r.input(id, idle); run(r, .1); };
+  assert.equal(b.name, 'a 2');
+  const fall = p => { p.inv = 0; p.burn = 0; r.hurtPlayer(p, 999, null); };
+  fall(b); assert.equal(b.st, 1);
+  a.x = b.x + 20; a.y = b.y; hold(1, { e: 1 }, 3); assert.equal(b.st, 0, 'подняли руками');
+  fall(b); b.t = .1; run(r, .3); assert.equal(b.st, 2);
+  hold(1, { e: 1 }, 3); assert.equal(b.st, 2, 'умершего руками не поднять');
+  hold(1, { s: 6, f: 1 }, 2); assert.deepEqual([b.st, a.it.defib], [0, 0], 'дефибриллятор');
+  fall(b); hold(2, { a: 1 }, 2); assert.deepEqual([b.st, b.it.defib], [0, 0], 'поднял себя сам');
+  b.hp = 10; hold(1, { s: 3, f: 1 }, 1); assert.equal(b.hp, 10, 'короткое нажатие не лечит');
+  hold(1, { f: 1 }, 2.4); assert.deepEqual([b.hp, a.it.med], [60, 0], 'аптечка даёт половину');
+  hold(2, { s: 4, a: 1 }, 1); assert.deepEqual([b.hp, b.it.syr, b.it.med], [85, 0, 1], 'шприц даёт четверть');
+  hold(1, { s: 1, f: 1 }, 3); assert.equal(a.slots[0].mag, 0);
+  run(r, 3); assert.deepEqual([a.slots[0].mag, a.slots[0].res], [8, 48]);
+  a.slots[0].res = 0; hold(1, { s: 5, a: 1 }, 1.5); assert.deepEqual([a.slots[0].res, a.it.ammo], [28, 0], 'патроны себе');
+  r.crates = [{ id: 0, k: 'gun', w: 'smg', x: a.x, y: a.y, t: 0 }, { id: 1, k: 'special', w: 'ice', x: a.x, y: a.y, t: 0 }];
+  hold(1, { e: 1 }, .1); assert.equal(a.slots[1].w, 'smg'); assert.equal(a.sp.w, 'ice'); a.sel = 6;
+  r.crates = []; run(r, 26); assert.deepEqual([a.sp, a.sel], [null, 0], 'временное оружие кончилось');
+  a.hp = 5; b.hp = 5; r.miracle = { x: a.x, y: a.y, t: 9 }; run(r, .1);
+  assert.deepEqual([a.hp, b.hp, a.slots[0].res], [170, 100, 56], 'чудо-перк для всех');
+  r.miracle = { x: 100, y: 100, t: 1 }; run(r, 1.2); assert.equal(r.miracle, null, 'чудо-перк исчез');
+}
+{ // сброс и передача оружия, ночь и очки
+  const r = new Room('pve', 'port');
+  r.join(1, 'a', 'spec'); r.join(2, 'b', 'titan'); r.crates = [];
+  const [a, b] = [r.players.get(1), r.players.get(2)], act = (id, o) => { r.input(id, { ...idle, ...o }); run(r, .1); r.input(id, idle); run(r, .1); };
+  act(1, { drop: 1 }); assert.deepEqual([a.slots.length, r.crates.length], [1, 0], 'последнее оружие не бросить');
+  a.slots[1] = { w: 'smg', mag: 7, res: 11 }; a.sel = 1; act(1, { drop: 1 });
+  assert.deepEqual([a.slots.length, a.sel, r.crates.length], [1, 0, 1]);
+  r.fillCrates(); r.crates = r.crates.filter(c => c.k === 'drop'); assert.equal(r.crates.length, 1, 'лежит и после волны');
+  b.x = r.crates[0].x; b.y = r.crates[0].y; act(2, { e: 1 });
+  assert.deepEqual([b.slots[1], r.crates.length], [{ w: 'smg', mag: 7, res: 11 }, 0], 'товарищ взял с теми же патронами');
+  a.x = 1700; a.y = 1000; a.sp = { ...r.gun('ice'), t: 20 }; a.sel = 6; act(1, { drop: 1 }); b.x = r.crates[0].x; b.y = r.crates[0].y; act(2, { e: 1 });
+  assert(!a.sp && b.sp.w === 'ice' && b.sp.t > 19 && b.sp.t <= 20, 'временное оружие передано с остатком');
+  assert.equal(r.toggleNight(1), ''); assert.equal(r.crates.filter(c => c.k === 'nv').length, 2);
+  Object.assign(a, { x: r.crates.at(-1).x, y: r.crates.at(-1).y }); run(r, .1); assert(a.nv > 39 && !b.nv, 'очки только у подобравшего');
+  r.toggleNight(1); assert(!r.crates.some(c => c.k === 'nv'));
+  const v = new Room('pvp', 'port'); v.join(1, 'a', 'spec'); v.join(2, 'b', 'spec'); v.start(); assert(v.toggleNight(1)); assert(!v.night);
+}
+{ // комната: вход, лишние и испорченные сообщения, выход
+  const sock = () => ({ got: [], send(s) { this.got.push(JSON.parse(s)); }, close() { this.closed = true; } });
+  const h = new Host('ABCD'), a = sock(), b = sock(), join = o => JSON.stringify({ t: 'join', name: 'x', cls: 'spec', ...o });
+  h.message(a, join({ mode: 'pve', map: 'port' }), false); assert.equal(a.got[0].text, 'Комната не найдена'); assert(!h.sim);
+  for (const bad of ['{', 'null', '5', join({ cls: '__proto__' }), join({ mode: 'pve', map: 'constructor' }), 'x'.repeat(2000)]) h.message(a, bad, true);
+  assert(!h.sim);
+  h.message(a, join({ mode: 'pve', map: 'port', night: true }), true); assert.equal(a.got[1].code, 'ABCD'); assert(h.sim.night);
+  h.message(b, join({}), false); assert.equal(h.sim.players.size, 2);
+  h.message(b, '{"t":"night"}'); assert(!h.sim.night);
+  h.last -= 100; h.loop(); assert(b.got.some(m => m.t === 's' && m.me));
+  h.socks.get(b).at -= 16 * 60000; h.last -= 100; h.loop(); assert(b.closed && h.sim.players.size === 1, 'бездействующий отключён');
+  for (let i = 0; i < 300 && !a.closed; i++) h.message(a, '{"t":"i"}'); assert(a.closed, 'поток сообщений обрывается');
+  h.close(a); h.emptyAt -= 61000; h.loop(); assert(!h.sim, 'пустая комната закрыта');
+}
+{ // граната, огонь, лёд, дробовик
+  const r = new Room('pve', 'port', false, () => .5);
+  r.join(1, 'a', 'spec'); r.start(); r.phase = 'play'; r.queue = ['walker']; r.spawnT = 1e9; r.crates = [];
+  const p = r.players.get(1); Object.assign(p, { x: 1700, y: 1000, inv: 1e9 });
+  const foe = (x, type = 'walker') => { r.enemies = []; r.addEnemy(type, x, 1000); return r.enemies[0]; };
+  foe(2000); r.input(1, { ...idle, g: 1, gx: 1980, gy: 1000 }); run(r, 1); assert.deepEqual([r.enemies.length, p.nades], [0, 1]);
+  const t = nadeTarget(r.walls, 1700, 1000, 9000, 1000); assert(t.x < 2300);
+  assert(nadeTarget(r.walls, 1500, 820, 1700, 820).x < 1580, 'граната не проходит сквозь стену');
+  let e = foe(1850); p.sp = { ...r.gun('ice'), t: 99 }; r.input(1, { ...idle, s: 7, f: 1 }); run(r, 1.2); assert(e.ice > 0, 'заморозка');
+  e = foe(1850); p.sp = null; p.sel = 0; p.slots[0] = r.gun('flame'); r.input(1, { ...idle, f: 1 }); run(r, .5); assert(!r.enemies.length || e.burn > 0, 'горит');
+  foe(1760); p.slots[0] = r.gun('shotgun'); p.cd = 0; r.bullets = []; run(r, .2); assert.equal(r.enemies.length, 0, 'дробовик в упор');
+  const s = Object.entries(WEAPONS).filter(([, w]) => !w.special); assert(s.every(([k, w]) => k === 'smg' || w.dual || (w.rps <= WEAPONS.smg.rps && w.rl > WEAPONS.smg.rl)));
+}
+for (const map of ['port', 'lab']) { // каждый враг доходит до бойца с любой точки появления
+  for (const type of Object.keys(ENEMIES).filter(k => ENEMIES[k].spd)) for (const [x, y] of [[60, 60], [W - 60, 60], [60, H - 60], [1700, H - 60], [60, 800]]) {
+    const r = new Room('pve', map);
+    r.join(1, 'a', 'spec'); r.start(); r.phase = 'play'; r.queue = ['walker']; r.spawnT = 999;
+    const p = r.players.get(1); Object.assign(p, { x: 1100, y: 1050, inv: 999 });
+    r.addEnemy(type, x, y); const e = r.enemies[0];
+    let ok = false;
+    for (let i = 0; i < 90 * 30 && !ok; i++) { r.step(DT); ok = Math.hypot(e.x - p.x, e.y - p.y) < (ENEMIES[type].range || 90); }
+    assert(ok, `${type} застрял: ${map} из ${x},${y}, стоит в ${e.x | 0},${e.y | 0}`);
+  }
+}
+}
+if (!part || part === 'new') {
+const fight = (...cls) => { // бой без волн: врагов ставим сами
+  const r = new Room('pve', 'port', false, () => .5);
+  cls.forEach((c, i) => r.join(i + 1, c, c)); r.start(); r.phase = 'play'; r.queue = ['walker']; r.spawnT = 1e9; r.crates = [];
+  const P = [...r.players.values()]; P.forEach((p, i) => Object.assign(p, { x: 1700 + i * 60, y: 1000, inv: 0, ch: 1 }));
+  return [r, ...P];
+};
+const press = (r, id, o) => { r.input(id, { ...idle, ...o }); r.step(DT); r.input(id, idle); };
+{ // шкала: только убийства, медленно, хранится между волнами и после гибели, в новой игре пустая
+  const [r, p] = fight('spec'); p.ch = 0;
+  const kill = type => { r.addEnemy(type, 100, 100); r.hurtEnemy(r.enemies.at(-1), 1e6, p, 0, 0); };
+  for (let i = 0; i < 24; i++) kill('walker'); assert(p.ch < 1); press(r, 1, { q: 1, qx: 1900, qy: 1000 }); assert(!p.ab, 'рано');
+  kill('walker'); assert(p.ch > .999); p.ch = 1; kill('queen'); assert.equal(p.ch, 1);
+  r.enemies = []; r.queue = []; r.step(DT); assert.equal(r.phase, 'break'); run(r, 11); assert.equal(r.wave, 2); assert.equal(p.ch, 1, 'сохранилась на следующую волну');
+  p.inv = 0; r.hurtPlayer(p, 1e4, null); assert.equal(p.st, 1); r.raise(p, 1); assert.equal(p.ch, 1);
+  p.ab = 1; p.ch = 0; kill('queen'); assert.equal(p.ch, 0, 'во время способности не растёт');
+  r.phase = 'lobby'; p.ch = 1; r.start(); assert.equal(p.ch, 0);
+}
+{ // титан: броня и ракеты по области
+  const [r, p] = fight('titan'); r.hurtPlayer(p, 100, null); assert(p.hp > 100 && p.hp < 105);
+  let seed = 7; r.rand = () => (seed = seed * 16807 % 2147483647) / 2147483647; // повторяемый разброс ракет
+  for (let i = 0; i < 6; i++) r.addEnemy('walker', 2150 + i * 25, 1000);
+  press(r, 1, { q: 1, qx: 2200, qy: 1000 }); assert.equal(p.ch, 0); p.x = 100; p.y = 1140; run(r, 4.2); assert(r.enemies.length <= 2, 'ракеты накрыли область: ' + r.enemies.length); assert.equal(r.strikes.length, 0);
+}
+{ // фантом: купол закрывает союзника и турель, не пускает врагов, замедляет и кончается
+  const [r, p, m] = fight('phantom', 'spec'); press(r, 1, { q: 1 }); assert(p.ab > 7); run(r, .1); assert(p.mul < .7);
+  r.hurtPlayer(m, 50, null); r.hurtPlayer(p, 50, null); assert.deepEqual([p.hp, m.hp], [100, 120]);
+  r.addTurret({ x: 1700, y: 1060 }); m.tur = r.turrets[0]; r.hurtPlayer(m, 50, null); assert.equal(m.tur.hp, 700); m.tur = null;
+  r.addEnemy('walker', 1760, 1300); run(r, 6); assert(Math.hypot(r.enemies[0].x - p.x, r.enemies[0].y - p.y) > 125, 'враг снаружи');
+  run(r, 2); m.inv = 0; r.hurtPlayer(m, 50, null); assert(m.hp <= 70, 'купол кончился');
+  const v = new Room('pvp', 'port', false, () => .5); v.join(1, 'a', 'phantom'); v.join(2, 'b', 'spec'); v.start(); v.crates = [];
+  const [a, b] = v.players.values(); Object.assign(a, { x: 1700, y: 1000, ch: 1, inv: 0 }); Object.assign(b, { x: 2000, y: 1000 });
+  press(v, 1, { q: 1 }); v.input(2, { ...idle, ang: Math.PI, f: 1 }); run(v, 2); assert.equal(a.hp, 100, 'чужие пули не проходят'); run(v, 8); assert(a.hp < 100 || a.d);
+}
+{ // спецназовец: в дыму враги не видят и не бьют
+  const [r, p] = fight('spec'); press(r, 1, { q: 1, qx: 1700, qy: 1000 }); run(r, 1); assert.equal(r.smokes.length, 1);
+  r.addEnemy('walker', 1730, 1000); r.addEnemy('spitter', 1700, 1000 + SMOKE + 60); run(r, 5); assert.equal(p.hp, 120, 'в дыму не ранят');
+  run(r, 9); assert.equal(r.smokes.length, 0); assert(p.hp < 120 || p.st, 'дым рассеялся');
+}
+{ // стрелок: Q лечит рядом, E даёт патроны, впустую не тратится
+  const [r, p, m] = fight('shooter', 'titan'); press(r, 1, { q: 1 }); assert.equal(p.ch, 1, 'все здоровы'); press(r, 1, { e: 1 }); assert.equal(p.ch, 1, 'патроны полные');
+  m.hp = 10; p.hp = 10; press(r, 1, { q: 1 }); assert.equal(p.ch, 0); run(r, 8); assert(m.hp > 100 && p.hp > 60);
+  p.ch = 1; m.slots[0] = { w: 'grom', mag: 0, res: 0 }; press(r, 1, { e: 1 }); assert.deepEqual([p.ch, m.slots[0].mag, m.slots[0].res], [0, 8, 56]);
+  p.ch = 1; m.slots[0].res = 0; r.crates = [{ id: 0, k: 'gun', w: 'smg', x: p.x, y: p.y, t: 0 }]; press(r, 1, {}); press(r, 1, { e: 1 }); assert.deepEqual([p.ch, p.slots.length], [1, 2], 'у ящика E берёт оружие');
+}
+{ // пулемётчик: 8 секунд огня без расхода
+  const [r, p] = fight('gunner'); p.slots[0].mag = 1; p.rl = 2; press(r, 1, { q: 1 }); r.input(1, { ...idle, f: 1 }); let n = 0;
+  for (let i = 0; i < 150; i++) { r.step(DT); n += r.ev.filter(e => e[0] === 's').length; r.ev = []; assert.equal(p.rl, 0); }
+  assert(n > 45); assert.equal(p.slots[0].mag, 1);
+}
+{ // турель: встать, стрелять, принять удар, сломаться, починить; щит чинится удержанием
+  const [r, p, m] = fight('spec', 'titan'); r.addTurret({ x: 1720, y: 1000 }); const t = r.turrets[0], hold = s => { r.input(1, { ...idle, u: 1 }); run(r, s); r.input(1, idle); r.step(DT); };
+  press(r, 1, { u: 1 }); assert.equal(p.tur, t); r.step(DT); m.x = 1720; press(r, 2, { u: 1 }); assert(!m.tur, 'занята');
+  r.input(1, { ...idle, f: 1, mx: 1 }); run(r, 3); assert.deepEqual([p.x, p.slots[0].mag], [1720, 30]);
+  r.hurtPlayer(p, 100, null); assert.deepEqual([p.hp, t.hp], [120, 600]); r.hurtPlayer(p, 700, null); assert(!p.tur && t.hp === 0);
+  press(r, 1, {}); hold(.2); assert(!p.tur); hold(5); assert.equal(t.hp, 700); press(r, 1, { u: 1 }); assert.equal(p.tur, t); r.step(DT); press(r, 1, { u: 1 }); assert(!p.tur, 'сошёл');
+  r.leave(1); r.step(DT); press(r, 2, { u: 1 }); assert.equal(m.tur, t); r.leave(2);
+}
+{ // «Прорыв»: дверь ждёт всех, отставшего переносит через 25 секунд
+  const r = new Room('sector', 'base'); r.join(1, 'a', 'spec'); r.join(2, 'b', 'spec'); r.start(); const [a, b] = r.players.values();
+  assert(r.toggleNight(1)); run(r, .1); r.enemies = []; r.queue = []; r.step(DT); assert.deepEqual([r.moving, r.open, r.sect], [true, 1, 0]); assert(r.enemies.length > 0); r.enemies = [];
+  Object.assign(a, { x: 940, y: 960, inv: 1e9 }); b.inv = 1e9; run(r, 20); assert(r.moving, 'ждём второго'); run(r, 6);
+  assert.deepEqual([r.moving, r.open, r.sect], [false, 0, 1]); assert(inside(b, SECTORS[1]), 'отставший перенесён');
+  r.join(3, 'c', 'spec'); assert(inside(r.players.get(3), SECTORS[1]), 'опоздавший появляется у отряда'); r.leave(3);
+  assert(r.crates.every(c => inside(c, SECTORS[1], 0))); run(r, 5); assert(r.enemies.every(e => inside(e, SECTORS[1], 0)));
+}
+{ // ближний бой есть у всех, приклад отбрасывает; X бросает и предметы
+  for (const c of Object.keys(CLASSES)) { const [r, p] = fight(c); r.addEnemy('walker', 1745, 1000); const e = r.enemies[0]; e.hp = e.max = 1e4; e.ice = 9; r.input(1, { ...idle, m: 1 }); run(r, .1); assert(e.hp < 1e4, c + ' бьёт'); assert(MELEE[CLASSES[c].melee].name); }
+  const [r, a, b] = fight('spec', 'titan'), act = (id, o) => { press(r, id, o); run(r, .1); }, near = () => { b.x = r.crates.at(-1).x; b.y = r.crates.at(-1).y; };
+  act(1, { s: 3 }); act(1, { drop: 1 }); assert.deepEqual([a.it.med, r.crates.at(-1).w], [0, 'med']); act(1, { drop: 1 }); assert.equal(r.crates.length, 1, 'пусто - нечего бросать');
+  near(); act(2, { e: 1 }); assert.deepEqual([b.it.med, r.crates.length], [2, 0], 'товарищ взял аптечку');
+  act(1, { s: 5 }); act(1, { drop: 1 }); near(); act(2, { e: 1 }); assert.deepEqual([a.it.ammo, b.it.ammo], [0, 2]);
+  act(1, { s: 6 }); act(1, { drop: 1 }); near(); act(2, { e: 1 }); assert.deepEqual([a.it.defib, b.it.defib], [0, 2]);
+}
+{ // броня раньше здоровья, дым вместо гранаты, парные узи, ящики
+  const [r, a] = fight('spec', 'titan'), at = k => { r.crates = [{ id: 0, k, x: a.x, y: a.y, t: 0, w: '' }]; press(r, 1, {}); };
+  at('vest'); assert.equal(a.ar, 100); at('helm'); assert.deepEqual([a.ar, r.crates[0].t], [100, 0], 'каска не ухудшает броню');
+  a.inv = 0; r.hurtPlayer(a, 130, null); assert.deepEqual([a.ar, a.hp], [0, 90]); at('helm'); assert.equal(a.ar, 40);
+  at('syr'); at('med'); assert.deepEqual([a.it.syr, a.it.med], [3, 2], 'шприцы и аптечка вместе');
+  r.crates = []; const was = a.nades; r.input(1, { ...idle, g: 2, gx: a.x + 200, gy: a.y }); run(r, 1); assert.deepEqual([a.smk, a.nades, r.smokes.length, r.smokes[0].r], [0, was, 1, 140]);
+  a.slots[0] = r.gun('uzi'); r.step(DT); r.ev = []; r.input(1, { ...idle, f: 1 }); r.step(DT); assert.deepEqual([r.ev.filter(e => e[0] === 's').length, a.slots[0].mag], [2, 62]);
+}
+{ // пауза: только создатель; комната переходит к следующему
+  const [r, a] = fight('spec', 'titan'); assert(r.togglePause(2)); assert.equal(r.togglePause(1), ''); const x = a.x;
+  r.input(1, { ...idle, mx: 1 }); run(r, 1); assert.equal(a.x, x); r.leave(1); assert.equal(r.owner, 2); assert.equal(r.togglePause(2), ''); assert(!r.paused);
+}
+{ // путь из браузера: замирание связи не сдвигает бойца, а телепорт и проход сквозь стену не работают
+  const [r, a] = fight('spec', 'titan'), go = (x, y) => r.input(1, { ang: 0, x, y, fc: a.fc }); r.crates = []; r.step(DT);
+  const x0 = a.x, y0 = a.y; for (let i = 1; i <= 8; i++) go(x0 + i * 11, y0); run(r, .5); assert(Math.hypot(a.x - x0 - 88, a.y - y0) < 1, 'догнал пачку'); 
+  const fc = a.fc, x1 = a.x; go(x1 + 900, y0); run(r, .2); assert(a.fc > fc && a.x - x1 < 200, 'телепорт отклонён'); r.input(1, { ang: 0, x: 50, y: 50, fc }); run(r, .2); assert(a.x - x1 > -1, 'устаревший путь не принят');
+  a.x += 300; r.step(DT); assert(a.fc > fc + 1, 'игра переставила бойца');
+  const b = r.walls.find(b => b.tall && b.w < 200); a.x = b.x - 20; a.y = b.y + b.h / 2; r.step(DT); for (let i = 1; i <= 20; i++) { go(b.x - 20 + i * 11, a.y); r.step(DT); r.step(DT); assert(!(a.x > b.x && a.x < b.x + b.w && a.y > b.y && a.y < b.y + b.h), 'в стене'); }
+}
+{ // спартанец: меч и копьё, щит спереди, град стрел, шеренга копий
+  let [r, p] = fight('spartan'); const foe = x => { r.enemies = []; r.addEnemy('walker', x, 1000); const e = r.enemies[0]; e.hp = e.max = 1e4; e.ice = 99; return e; };
+  assert.deepEqual(p.slots.map(g => g.w), ['sword', 'spear']);
+  let e = foe(1770); r.input(1, { ...idle, f: 1 }); r.step(DT); assert.equal(e.hp, 1e4 - 135, 'меч с повышенным уроном');
+  e = foe(1825); run(r, .6); assert.equal(e.hp, 1e4, 'мечом не достать'); r.input(1, { ...idle, s: 2, f: 1 }); run(r, .5); assert(e.hp < 1e4, 'копьё длиннее');
+  p.inv = 0; p.hp = 150; r.input(1, { ...idle, b: 1 }); r.step(DT); r.hurtPlayer(p, 100, null, { x: p.x + 50, y: p.y }); assert.equal(p.hp, 135, 'щит спереди'); assert(p.mul < .7);
+  r.hurtPlayer(p, 100, null, { x: p.x - 50, y: p.y }); assert.equal(p.hp, 35, 'спина открыта'); p.hp = 150; p.sel = 0; p.slots[0] = r.gun('ak'); r.step(DT); assert(!p.guard, 'с автоматом щита нет');
+  p.slots[0] = r.gun('sword'); e = foe(2100); const n = p.nades; r.input(1, { ...idle, g: 1, gx: 2100, gy: 1000 }); r.step(DT); r.input(1, idle); run(r, .7); assert.equal(e.hp, 1e4, 'стрелы ещё летят'); run(r, 1.2); assert.deepEqual([e.hp, p.nades, r.rains.length], [1e4 - 135, n - 1, 0], 'три залпа');
+  p.ch = 1; r.ev = []; r.input(1, { ...idle, q: 1, qx: 2100, qy: 1000 }); r.step(DT); assert.equal(r.ev.filter(e => e[0] === 's' && e[6] === 'pike').length, 9, 'шеренга'); let k = 0; for (let i = 0; i < 240; i++) { r.input(1, idle); r.ev = []; r.step(DT); if (r.ev.some(e => e[6] === 'pike')) k++; } assert(k >= 7 && k <= 9 && !p.ab, 'копья идут, пока действует способность: ' + k); assert(e.hp < 1e4 - 135);
+}
+{ // у каждой миссии есть имя и описание; рычаги, грузы и дороги достижимы на всех картах
+  for (const [k, m] of Object.entries(MODES)) assert(m.name && m.about.length < 130, k);
+  for (const s of SECTORS) for (const [x, y] of s.levers || []) assert(!MAPS.base.walls.some(b => segRect(x, y, x, y, b, 30) >= 0), `рычаг ${x},${y}`);
+  for (const map of ['port', 'lab']) { const r = new Room('convoy', map); r.join(1, 'a', 'spec'); r.start(); const p = r.cart.path, e = p.at(-1); assert(e.x > W - 300, 'дорога до конца ' + map); assert(p.every(q => !r.walls.some(b => b.tall && segRect(q.x, q.y, q.x, q.y, b, 15) >= 0)), 'дорога не в стене ' + map); }
+  const t = new Room('keys', 'twin'); t.join(1, 'a', 'spec'); t.start(); assert(t.levers.every(l => !t.walls.some(b => segRect(l.x, l.y, l.x, l.y, b, 30) >= 0)));
+}
+{ // груз: взять, не стрелять, передать, уронить при ранении, донести
+  const r = new Room('cargo', 'port'); r.join(1, 'a', 'spec'); r.join(2, 'b', 'spec'); r.start(); r.spawnT = 1e9; r.crates = []; const [a, b] = r.players.values(), c = r.cells[0];
+  Object.assign(a, { x: c.x, y: c.y }); press(r, 1, { u: 1 }); assert.equal(a.carry, c); r.step(DT); r.input(1, { ...idle, f: 1 }); run(r, .5); assert.equal(a.slots[0].mag, 30); assert(a.mul < .7);
+  press(r, 1, { drop: 1 }); assert(!a.carry && !c.by); Object.assign(b, { x: c.x, y: c.y }); press(r, 2, { u: 1 }); assert.equal(b.carry, c, 'передан');
+  b.inv = 0; r.hurtPlayer(b, 1e4, null); assert(!b.carry && !c.by, 'уронил'); r.raise(b, 1); press(r, 2, {}); press(r, 2, { u: 1 }); assert.equal(b.carry, c);
+  Object.assign(b, { x: r.lift.x, y: r.lift.y }); run(r, .1); assert.deepEqual([r.cells.length, b.carry], [3, null]);
+  Object.assign(a, { x: r.cells[0].x, y: r.cells[0].y }); press(r, 1, { u: 1 }); assert(a.carry); r.leave(1); assert(!r.cells[0].by, 'вышел из игры');
+}
+{ // гнездо: коконы отрастают, если не успеть
+  const r = new Room('hunt', 'lab'); r.join(1, 'a', 'spec'); r.join(2, 'b', 'spec'); r.start(); r.spawnT = 1e9; for (const p of r.players.values()) p.inv = 1e9;
+  const p = r.players.get(1), cs = () => r.enemies.filter(e => e.type === 'cocoon'), kill = e => r.hurtEnemy(e, 1e6, p, 0, 0), q = r.enemies[0];
+  assert.equal(cs().length, 2); assert(q.sleep); kill(cs()[0]); assert(!q.sleep); q.hp = 100; run(r, 1); assert(q.hp > 100, 'лечится'); run(r, 10); assert.equal(cs().length, 2, 'отрос'); assert(!r.final);
+  cs().forEach(kill); r.step(DT); assert(r.final); q.hp = 100; run(r, .5); assert(q.hp <= 100, 'больше не лечится');
+}
+{ // эвакуация: выживший идёт следом, гибнет, время кончается
+  const r = new Room('evac', 'port'); r.join(1, 'a', 'spec'); r.start(); r.spawnT = 1e9; const p = r.players.get(1), n = r.npcs[0]; p.inv = 1e9;
+  Object.assign(p, { x: n.x, y: n.y }); press(r, 1, { u: 1 }); assert.equal(n.lead, p); for (let i = 0; i < 60; i++) { p.x += 5; r.step(DT); } assert(Math.hypot(n.x - p.x, n.y - p.y) < 80, 'не отстаёт');
+  r.hurtPlayer(r.npcs[1], 1e4, null); assert.equal(r.npcs.length, 2); r.clock = .1; run(r, .3); assert.equal(r.msg, 'Корабль улетел без вас');
+}
+{ // два ключа: рычаг открывает чужую дверь; если там пусто, то и свою
+  const mk = n => { const r = new Room('keys', 'twin'); for (let i = 1; i <= n; i++) r.join(i, 'p' + i, 'spec'); r.start(); for (const p of r.players.values()) p.inv = 1e9; return r; };
+  let r = mk(2); const [a, b] = r.players.values(); assert((a.y < H / 2) !== (b.y < H / 2), 'в разных коридорах');
+  const l = r.levers.find(l => l.col === 0 && l.side === (a.y < H / 2 ? 0 : 1)); Object.assign(a, { x: l.x, y: l.y }); r.input(1, { ...idle, u: 1 }); run(r, 4.3); assert.equal(r.open, 1 << 1 - l.side);
+  r = mk(1); const p = r.players.get(1), k = r.levers.find(l => l.col === 0 && l.side === (p.y < H / 2 ? 0 : 1)); Object.assign(p, { x: k.x, y: k.y }); r.input(1, { ...idle, u: 1 }); run(r, 4.3); assert.equal(r.open, 3);
+}
+{ // шлюзы: одного рычага на двоих мало
+  const r = new Room('sector', 'base'); r.join(1, 'a', 'spec'); r.join(2, 'b', 'spec'); r.start(); r.sect = 1; r.fillSector(1); r.crates = []; const [a, b] = r.players.values(), [l, m] = r.levers; a.inv = b.inv = 1e9;
+  Object.assign(a, l); a.v = 0; Object.assign(b, { x: 1000, y: 900 }); r.input(1, { ...idle, u: 1 }); run(r, 6); assert(r.levers.length); Object.assign(b, { x: m.x, y: m.y }); r.input(2, { ...idle, u: 1 }); run(r, 5.5); assert.equal(r.levers.length, 0);
+}
+{ // новые враги: броня держит пули, но не удары; раздутый рвётся; колосс бьёт по земле; танк делает рывок
+  const [r, p] = fight('spec'); const foe = (type, x) => { r.enemies = []; r.addEnemy(type, x, 1000); return r.enemies[0]; };
+  let e = foe('armored', 1850), hp = e.hp; e.ice = 99; r.strike(e, { w: WEAPONS.ak, owner: p, vx: 1, vy: 0 }, 0, 0); assert(Math.abs(hp - e.hp - 19 * .45) < 1e-6);
+  hp = e.hp; r.strike(e, { w: WEAPONS.grom, owner: p, vx: 1, vy: 0 }, 0, 0); assert(Math.abs(hp - e.hp - 45) < 1e-6, 'взрыв броню не замечает');
+  e = foe('boomer', 1760); r.addEnemy('walker', 1790, 1000); p.inv = 0; r.hurtEnemy(e, 1e4, p, 0, 0); assert.deepEqual([r.enemies.length, p.hp, p.k], [0, 82, 2], 'взрыв задел обоих');
+  p.hp = 120; e = foe('boomer', 1735); e.cd = 0; run(r, .1); assert.deepEqual([r.enemies.length, p.hp], [0, 82], 'рвётся вплотную');
+  p.hp = 120; e = foe('colossus', 1850); e.rcd = e.cd = 0; r.step(DT); assert.equal(r.zones.length, 1); r.enemies = []; p.x = 2200; run(r, 1.1); assert.equal(p.hp, 120, 'успел уйти'); 
+  p.x = 1700; e = foe('colossus', 1850); e.rcd = e.cd = 0; r.step(DT); r.enemies = []; run(r, 1.1); assert.equal(p.hp, 72, 'не успел');
+  p.inv = 1e9; e = foe('tank', 2050); e.rcd = e.cd = 0; run(r, .5); assert(Math.abs(e.x - 2050) < 5, 'замах'); run(r, .6); assert(e.x < 1900, 'рывок');
+  for (const t of Object.keys(ENEMIES).filter(k => ENEMIES[k].boss)) { e = foe(t, 1900); e.cold = 1; r.strike(e, { w: WEAPONS.ice, owner: p, vx: 1, vy: 0 }, 0, 0); assert(e.ice <= 0, t + ' не замерзает'); assert(ENEMIES[t].name); }
+}
+{ // волшебный ящик: крутится, отдаёт оружие, отдыхает
+  const [r, p] = fight('spec'); Object.assign(p, { x: r.box.x, y: r.box.y + 40 }); press(r, 1, { e: 1 }); assert(r.box.spin > 1); run(r, 1.6);
+  const d = r.crates.find(c => c.k === 'drop'); assert(WEAPONS[d.w] && !WEAPONS[d.w].fixed && !WEAPONS[d.w].blade); assert(r.box.t > 19); Object.assign(p, { x: r.box.x, y: r.box.y - 50 }); press(r, 1, {}); press(r, 1, { e: 1 }); assert.equal(r.box.spin, 0, 'ящик отдыхает');
+  Object.assign(p, { x: d.x, y: d.y }); press(r, 1, {}); press(r, 1, { e: 1 }); assert(p.sp?.w === d.w || p.slots.some(g => g.w === d.w)); run(r, 21); assert.equal(r.box.t, 0);
+}
+{ // сложность: врагов больше, предел выше
+  const n = LEVELS.map((l, i) => { const r = new Room('pve', 'port', false, () => .5, i); r.join(1, 'a', 'spec'); r.start(); run(r, 4.1); return r.queue.length + r.enemies.length; }); assert(n[1] > n[0] && n[2] === n[0] * 2 && n[3] === n[0] * 3, n.join());
+  const r = new Room('pve', 'port', false, Math.random, 3); r.join(1, 'a', 'spec'); r.start(); r.phase = 'play'; r.wave = 15; r.players.get(1).inv = 1e9; r.queue = r.horde(80, ['queen']); let worst = 0; for (let i = 0; i < 900; i++) { const s = performance.now(); r.step(DT); worst = Math.max(worst, performance.now() - s); r.ev = []; }
+  assert(r.enemies.length >= 80); console.log(`90 врагов: шаг до ${worst.toFixed(1)} мс`);
+}
+{ // платформу ломают и чинят; караван встаёт на остановке
+  const r = new Room('caravan', 'port'); r.join(1, 'a', 'spec'); r.start(); r.spawnT = 1e9; const p = r.players.get(1), c = r.cart; p.inv = 1e9; const near = s => { for (let i = 0; i < s * 30; i++) { Object.assign(p, { x: c.x, y: c.y + 60 }); r.spawnT = 1e9; r.queue = []; r.step(DT); r.ev = []; if (r.siege) break; } };
+  r.addEnemy('walker', c.x + 60, c.y); Object.assign(p, { x: c.x, y: c.y - 180 }); run(r, 3); assert(c.hp < c.max, 'враги бьют платформу'); r.enemies = [];
+  const hp = c.hp; Object.assign(p, { x: c.x, y: c.y + 60 }); r.input(1, { ...idle, u: 1 }); run(r, 1); assert(c.hp > hp, 'ремонт'); r.input(1, idle);
+  near(60); assert(r.siege); assert(r.queue.length > 5); const d = c.d; c.hp = 100; run(r, 1); assert.equal(c.d, d, 'стоит'); r.queue = []; r.enemies = []; r.step(DT); assert.deepEqual([r.siege, r.wave], [false, 2]); assert(c.hp > 900);
+  r.hurtPlayer(c, 1e6, null); r.step(DT); assert.equal(r.msg, 'Платформа уничтожена');
+}
+{ // удержание: круг заполняется, пока в нём стоят, и убывает без бойцов; босс не даёт закончить
+  const r = new Room('holdout', 'port'); r.join(1, 'a', 'spec'); r.start(); const p = r.players.get(1), hold = s => { for (let i = 0; i < s * 30; i++) { r.queue = r.queue.filter(t => ENEMIES[t].boss); r.enemies = []; r.spawnT = 1e9; if (r.point) Object.assign(p, { x: r.point.x, y: r.point.y }); r.step(DT); r.ev = []; } }; p.inv = 1e9;
+  hold(10); const v = r.point.v; assert(v > .2); Object.assign(p, { x: r.point.x + ZONE + 60, y: r.point.y }); r.queue = []; r.spawnT = 1e9; run(r, 2); assert(r.point.v < v); hold(30); assert.equal(r.wave, 2); hold(36); assert.equal(r.wave, 3); hold(50); assert.equal(r.wave, 3, 'босс жив'); assert(r.point.v >= .98); r.queue = []; r.spawnT = 1e9; r.step(DT); r.step(DT); hold(1); assert.equal(r.wave, 4);
+}
+{ // следующий раунд тем же составом
+  const sock = () => ({ got: [], send(s) { this.got.push(JSON.parse(s)); }, close() {} }), h = new Host('ABCD'), a = sock(), b = sock(), say = (s, o) => h.message(s, JSON.stringify(o));
+  h.message(a, JSON.stringify({ t: 'join', name: 'x', cls: 'spec', mode: 'pve', map: 'port', level: 2 }), true); h.message(b, JSON.stringify({ t: 'join', name: 'y', cls: 'spec' }), false); assert.equal(h.sim.level, 2);
+  say(b, { t: 'next', cls: 'titan' }); assert.equal(h.sim.players.get(2).cls, 'titan'); say(b, { t: 'next', mode: 'pvp', map: 'port' }); assert.equal(b.got.at(-1).t, 'err'); assert.equal(h.sim.mission, 'pve');
+  h.sim.start(); say(a, { t: 'next', mode: 'keys' }); assert.equal(a.got.at(-1).t, 'err', 'в бою нельзя'); h.sim.end('x'); for (const bad of [{ mode: 'constructor' }, { mode: 'pve', map: 'base' }]) say(a, { t: 'next', ...bad }); assert.equal(h.sim.mission, 'pve');
+  say(a, { t: 'next', cls: 'gunner', mode: 'keys', level: 'length' }); assert.deepEqual([h.sim.mission, h.sim.map, h.sim.level, h.sim.phase, h.sim.owner], ['keys', 'twin', 0, 'lobby', 1]); assert.deepEqual([...h.sim.players.values()].map(p => [p.id, p.cls]), [[1, 'gunner'], [2, 'titan']]);
+  assert.deepEqual([b.got.at(-1).t, b.got.at(-1).id, b.got.at(-1).mission], ['hi', 2, 'keys']); h.last -= 100; h.loop(); assert(b.got.at(-1).me && b.got.some(m => m.t === 'r')); say(b, { t: 'start' }); assert.equal(h.sim.phase, 'play'); clearInterval(h.timer);
+}
+{ // реактор можно потерять
+  const r = new Room('defend', 'lab'); r.join(1, 'a', 'spec'); r.start(); r.phase = 'play'; r.queue = []; Object.assign([...r.players.values()][0], { x: 100, y: 100 });
+  r.addEnemy('walker', r.core.x + 200, r.core.y); r.queue = ['walker']; r.spawnT = 1e9; run(r, 10); assert(r.core.hp < r.core.max, 'враги бьют реактор');
+  r.hurtPlayer(r.core, 1e5, null); r.step(DT); assert.deepEqual([r.phase, r.msg], ['end', 'Реактор разрушен']); run(r, 9); assert.equal(r.phase, 'lobby');
+}
+}
+for (const [mode, map] of [['sector', 'base'], ['power', 'port'], ['power', 'lab'], ['defend', 'port'], ['nests', 'lab'], ['nests', 'port'], ['keys', 'twin'], ['convoy', 'port'], ['convoy', 'lab'], ['cargo', 'port'], ['cargo', 'lab'], ['hunt', 'port'], ['hunt', 'lab'], ['evac', 'port'], ['evac', 'lab'], ['caravan', 'port'], ['caravan', 'lab'], ['holdout', 'port'], ['holdout', 'lab']]) if (!part || part === mode) {
+  for (const god of [true, false]) { // неуязвимые боты обязаны победить: миссия проходима. Обычные показывают сложность
+    const r = new Room(mode, map), cls = Object.keys(CLASSES), n = god ? 2 : 4, nav = {};
+    for (let i = 1; i <= n; i++) r.join(i, 'b' + i, cls[i % 5]);
+    r.start();
+    let t = 0, k = 0, worst = 0, size = 0;
+    while (r.phase !== 'end' && t < 1200) {
+      if (k++ % 5 === 0) for (const p of r.players.values()) {
+        if (god) { p.inv = 1e9; for (const c of r.hubs()) c.hp = c.max; for (const g of p.slots) g.res = 99; }
+        const D = o => Math.hypot(o.x - p.x, o.y - p.y), by = a => a.sort((x, y) => D(x) - D(y))[0], gen = by(r.gens.filter(g => g.v < 1)), foe = by(r.enemies.filter(e => D(e) < 130 || !r.walls.some(b => segRect(p.x, p.y, e.x, e.y, b) >= 0)));
+        let to = r.moving ? { x: SECTORS[r.sect + 1].in[0], y: SECTORS[r.sect + 1].in[1] } : gen || by(r.enemies.filter(e => e.type === 'nest')) || by([...r.enemies]) || p;
+        const side = p.y < H / 2 ? 0 : 1, own = a => a[p.id % a.length], held = r.npcs.some(n => n.lead === p);
+        const lever = r.levers.length && !r.moving && (mode === 'keys' ? r.levers.find(l => l.side === side && (l.col === 2 || l.v < 1)) : own(r.levers));
+        const job = lever || (mode === 'cargo' && (p.carry ? r.lift : by(r.cells.filter(c => !c.by)))) || (mode === 'convoy' && !r.final && (r.stuck() || r.cart)) || (mode === 'caravan' && !r.siege && r.cart) || (mode === 'holdout' && r.point) || (mode === 'hunt' && own([...r.enemies.filter(e => e.type === 'cocoon'), null].slice(0, -1))) || (mode === 'evac' && (held ? r.ship : by(r.npcs.filter(n => !n.lead)) || r.ship));
+        if (job) to = job;
+        const f = nav[p.id] ??= {}; if (f.x !== to.x || f.y !== to.y || f.walls !== r.walls) { Object.assign(f, { x: to.x, y: to.y, walls: r.walls }); f.flow = new Flow(r.walls, 18); f.flow.update([to]); }
+        const near = D(to) < 40, a = f.flow.dir(p.x, p.y), stop = near || (!god && foe && D(foe) < 250 && !r.moving);
+        r.input(p.id, { mx: stop ? 0 : Math.cos(a), my: stop ? 0 : Math.sin(a), ang: foe ? Math.atan2(foe.y - p.y, foe.x - p.x) : a, f: !!foe && D(foe) < 600, m: !!foe && D(foe) < 60, u: (near && !!gen || !!job && D(job) < 55 && (!!lever || mode === 'convoy' || k % 10 < 5)) && !(foe && D(foe) < 200 && !god), e: 0, s: 1 });
+      }
+      const s = performance.now(); r.step(DT); worst = Math.max(worst, performance.now() - s); size = Math.max(size, JSON.stringify(r.snapshot()).length); r.ev = []; t += DT;
+      for (const o of [...r.players.values(), ...r.enemies]) assert(Number.isFinite(o.x + o.y + o.hp));
+    }
+    console.log(`${mode} ${map}, боты ${n}${god ? ' неуязвимые' : ''}: ${r.msg || r.goal()}, ${t | 0} с, шаг до ${worst.toFixed(1)} мс, кадр до ${size} байт`);
+    if (r.phase !== 'end') console.log(JSON.stringify([r.enemies.map(e => [e.type, e.x | 0, e.y | 0, e.hp | 0, a100(e.halt), a100(e.cd)]), [...r.players.values()].map(p => [p.x | 0, p.y | 0, p.st]), r.queue]));
+    assert.equal(r.phase, 'end'); if (god) assert(r.msg.startsWith('Победа'));
+  }
+}
+{ // боты проходят партию целиком: волны идут, матч завершается
+  for (const n of [1, 4, 6].filter(n => !part || +part === n)) {
+    const r = new Room('pve', 'port'), cls = Object.keys(CLASSES);
+    for (let i = 1; i <= n; i++) r.join(i, 'b' + i, cls[i % 5]);
+    r.start();
+    let t = 0, worst = 0, size = 0;
+    while (r.phase !== 'end' && t < 1200) {
+      for (const p of r.players.values()) {
+        const near = r.enemies.map(e => [Math.hypot(e.x - p.x, e.y - p.y), e]).sort((a, b) => a[0] - b[0])[0];
+        const ang = near ? Math.atan2(near[1].y - p.y, near[1].x - p.x) : 0;
+        const g = p.slots[0], dry = !g.mag && !g.res, away = dry ? 1 : near && near[0] < 220 ? -1 : 0;
+        r.input(p.id, { mx: Math.cos(ang + .7) * away, my: Math.sin(ang + .7) * away, ang, f: near && near[0] < 600, m: near && near[0] < 60, s: dry && p.it.ammo ? 5 : 1, a: p.st === 1 || (dry && p.it.ammo > 0), e: 0 });
+      }
+      const s = performance.now(); r.step(DT); worst = Math.max(worst, performance.now() - s);
+      size = Math.max(size, JSON.stringify(r.snapshot()).length); r.ev = []; t += DT;
+    }
+    assert.equal(r.phase, 'end', JSON.stringify([r.wave, r.queue.length, r.snapshot().p, r.snapshot().e.slice(0, 5), [...r.players.values()].map(p => [p.it, p.slots])]));
+    console.log(`боты ${n}: ${r.msg}, ${t | 0} с, самый долгий шаг ${worst.toFixed(1)} мс, кадр до ${size} байт`);
+  }
+}
+console.log('Все проверки пройдены');
