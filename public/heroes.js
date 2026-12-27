@@ -28,7 +28,7 @@ export class Hero {
   // предмет в руке: каждая модель грузится один раз
   item(slot, name) {
     const k = slot + name; for (const q in this.items) if (q.startsWith(slot)) this.items[q].visible = q === k; if (!name) return null;
-    if (!this.items[k]) { const o = this.items[k] = new T.Group(); (slot === 'L' ? this.hand2 : this.gun).add(o); const put = n => model(n).then(g => { const m = new T.Mesh(g, vmat()); m.castShadow = true; o.add(m); }); put('w_' + name).catch(() => put(name)).catch(() => slot === 'R' ? put('w_ak').catch(() => {}) : 0); }
+    if (!this.items[k]) { const o = this.items[k] = new T.Group(); if (HOLD.has(name)) o.rotation.y = -Math.PI / 2; // лицевой стороной к бойцу (slot === 'L' ? this.hand2 : this.gun).add(o); const put = n => model(n).then(g => { const m = new T.Mesh(g, vmat()); m.castShadow = true; o.add(m); }); put('w_' + name).catch(() => put(name)).catch(() => slot === 'R' ? put('w_ak').catch(() => {}) : 0); }
     return this.items[k];
   }
   // поворот кости i так, чтобы её отрезок смотрел из a в b (в осях модели)
