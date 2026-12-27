@@ -30,6 +30,11 @@ for (const map of Object.keys(MAPS)) { // ящики всегда на своб�
   const w = [{ x: 560, y: 480, w: 30, h: 60, tall: false }], q = { x: 540, y: 510, h: 0 }; for (let i = 0; i < 20; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x < 550, 'с земли мешки не пройти');
   q.h = 40; for (let i = 0; i < 4; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x > 560 && groundAt(w, q.x, q.y, 40) === LOW_H, 'в прыжке встаёт на мешки');
 }
+{ // фейерверки шута: квадрат из четырёх ракет, который не расползается
+  const r = new Room('pve', 'port'); r.join(1, 'Ш', 'jester'); r.phase = 'play'; r.walls = []; const p = r.players.get(1); Object.assign(p, { x: 500, y: 500, ang: 0, cd: 0 }); p.in.pt = 0; const w = WEAPONS.salute;
+  r.fire(p, r.gun('salute'), w, { f: true }, 1 / 30); assert.equal(r.bullets.length, 4); for (let i = 0; i < 12; i++) r.stepBullets(1 / 30);
+  const ys = [...new Set(r.bullets.map(b => Math.round(b.y)))], zs = [...new Set(r.bullets.map(b => Math.round(b.z)))]; assert.equal(ys.length, 2); assert.equal(zs.length, 2); assert.equal(Math.abs(ys[0] - ys[1]), 2 * w.quad); assert.equal(Math.abs(zs[0] - zs[1]), 2 * w.quad); assert(r.bullets.every(b => b.x === r.bullets[0].x), 'летят вровень');
+}
 { // укрытие: издалека не пробить, прижавшись можно стрелять поверх
   const duel = (ax, bx) => {
     const r = new Room('pvp', 'port', false, () => .5);

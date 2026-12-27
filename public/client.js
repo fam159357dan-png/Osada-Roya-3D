@@ -184,7 +184,7 @@ function onEvent(e) {
   if (k === 's') {
     const [, id, x, y, vx, vy, kind, owner, life, pellet] = e;
     const H3 = heroes.get(owner), mz = H3?.ready && H3.root.visible ? H3.muzzle(new V3.Vec()) : null, z0 = e[10] ?? 55; if (H3) H3.shot = true;
-    bullets.set(id, { x, y, z: z0, vz: e[11] || 0, vx, vy, kind, life, age: 0, o: mz ? [mz.x * 40 - x, mz.z * 40 - y, mz.y - z0 / 40] : null });
+    bullets.set(id, { x, y, z: z0, vz: e[11] || 0, vx, vy, kind, life, age: 0, j: pellet, o: mz ? (() => { const q = kind === 'salute' ? (pellet % 2 ? 2 : -2) : 0, l = Math.hypot(vx, vy) || 1; return [mz.x * 40 - x - vy / l * q, mz.z * 40 - y + vx / l * q, mz.y - z0 / 40 + (kind === 'salute' ? (pellet < 2 ? .05 : -.05) : 0)]; })() : null }); // каждая ракета выходит из своего ствола
     if (pellet) return;
     SHOT[kind] ? snd(x, y, ...SHOT[kind]) : play(kind, x, y);
     const s = Math.hypot(vx, vy);
@@ -589,7 +589,7 @@ function frame(now) {
   for (const [id, b] of bullets) { b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.age += dt; if (b.age > b.life + .15) { bullets.delete(id); continue; }
     const q = Math.hypot(b.vx, b.vy) || 1, ux = b.vx / q, uy = b.vy / q, wp = WEAPONS[b.kind], of = Math.max(0, 1 - b.age * 7), hh = Math.max(.05, b.z / 40 + (b.o ? b.o[2] * of : 0)), BX = b.x + (b.o ? b.o[0] * of : 0), BY = b.y + (b.o ? b.o[1] * of : 0);
     if (b.kind === 'fire') { fire(b.x, b.y, hh, ux, uy, 1, 90, 260); continue; } if (b.kind === 'acid') { V3.spark(b.x, hh, b.y, 0, 0, 0, .16, .55, '#b8ff30'); continue; }
-    if (b.kind === 'salute') { const s = Math.sin(b.age * 13 + id) * 20 * Math.min(1, b.age * 5), c = FW[id % 4], X = BX - uy * s, Y = BY + ux * s, z = Math.max(.1, hh + Math.cos(b.age * 13 + id) * .35 * Math.min(1, b.age * 5)); for (let i = 0; i < 2; i++) V3.spark(X, z, Y, -ux * 60 + (Math.random() - .5) * 50, .2, -uy * 60 + (Math.random() - .5) * 50, .5, .22, c); V3.spark(X, z, Y, 0, 0, 0, .07, .6, '#fff4d0'); continue; }
+    if (b.kind === 'salute') { const s = Math.sin(b.age * 13) * 16 * Math.min(1, b.age * 4), c = FW[b.j % 4], X = BX - uy * s, Y = BY + ux * s, z = Math.max(.1, hh); for (let i = 0; i < 2; i++) V3.spark(X, z, Y, -ux * 60 + (Math.random() - .5) * 50, .2, -uy * 60 + (Math.random() - .5) * 50, .5, .22, c); V3.spark(X, z, Y, 0, 0, 0, .07, .6, '#fff4d0'); continue; }
     if (wp?.pierce && b.kind !== 'rail') { if (wp.cold) V3.spark(BX, hh, BY, ux * 80, .3, uy * 80, .3, .4 + b.age, '#9fdcff'); else fire(BX, BY, hh, ux, uy, 1, 60, 160); continue; }
     if (b.kind === 'pike') { V3.tracer3(b.x, hh, b.y, b.vx, b.vz, b.vy, 2.1, .035, '#d8b27a'); continue; }
     V3.tracer3(BX, hh, BY, b.vx, b.vz, b.vy, Math.min(b.kind === 'rail' ? 320 : wp?.splash ? 22 : 80, b.age * q) / 40, b.kind === 'rail' ? .09 : wp?.splash ? .12 : .026, SM[b.kind] || SM.ak); }

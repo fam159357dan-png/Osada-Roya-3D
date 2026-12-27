@@ -49,7 +49,7 @@ export const WEAPONS = {
   rail:     { name: 'Рельсотрон',             dmg: 170, rps: 1.3, mag: 6,  res: 36,  rl: 2.2, spread: 0, spd: 2600, life: .6, wt: .92, pierce: true, size: 7, rare: true },
   nova:     { name: 'Плазмомёт «Нова»',       dmg: 30, rps: 6,   mag: 30,  res: 180, rl: 2,   spread: .05, spd: 820, life: 1,  wt: .95, splash: 70, rare: true },
   rotor:    { name: 'Роторный пулемёт',       dmg: 14, rps: 20,  mag: 160, res: 480, rl: 4.2, spread: .1,  spd: 1250, life: .75, wt: .76, rare: true },
-  salute:   { name: 'Четыре фейерверка',      dmg: 20, rps: 1.5, mag: 12,  res: 84,  rl: 2,   spread: .34, spd: 640,  life: 1.05, wt: 1, pellets: 4, splash: 62, rare: true },
+  salute:   { name: 'Четыре фейерверка',      dmg: 14, rps: 1.5, mag: 12,  res: 84,  rl: 2,   spread: 0, spd: 640,  life: 1.05, wt: 1, quad: 8, splash: 62, rare: true },
   // blade - вид удара из MELEE: оружие ближнего боя в руках, патроны не нужны
   sword:    { name: 'Меч',                    blade: 'sword', dmg: 0, rps: 1, mag: 1, res: 0, rl: 1, spread: 0, spd: 1, life: 1, wt: 1 },
   spear:    { name: 'Копьё',                  blade: 'spear', dmg: 0, rps: 1, mag: 1, res: 0, rl: 1, spread: 0, spd: 1, life: 1, wt: 1 },
@@ -1104,6 +1104,8 @@ export class Room {
     p.cd = 1 / w.rps;
     if (w.dual) for (const j of [0, 1]) { const o = j ? 9 : -9; this.shoot(p.x - Math.sin(p.ang) * o, p.y + Math.cos(p.ang) * o, p.ang + (this.rand() - .5) * 2 * w.spread, w, s.w, p, j); }
     if (w.dual) return;
+    // quad: четыре ствола квадратом, снаряды летят рядом и параллельно; число - половина стороны квадрата
+    if (w.quad) { for (let j = 0; j < 4; j++) { const o = j % 2 ? w.quad : -w.quad; this.shoot(p.x - Math.sin(p.ang) * o, p.y + Math.cos(p.ang) * o, p.ang, w, s.w, p, j, null, j < 2 ? w.quad : -w.quad); } return; }
     const n = w.pellets || 1;
     for (let j = 0; j < n; j++) this.shoot(p.x, p.y, p.ang + (n > 1 ? (j / (n - 1) * 2 - 1) * w.spread + (this.rand() - .5) * .05 : (this.rand() - .5) * 2 * w.spread), w, s.w, p, j);
   }
@@ -1152,13 +1154,13 @@ export class Room {
   hostile(p, o) { return this.mode === 'pvp' && o.team !== p.team && o.st === 0; }
 
   // owner - боец или null, если стреляет враг; j - номер дробины
-  shoot(x, y, a, w, kind, owner, j = 0, at = null) {
+  shoot(x, y, a, w, kind, owner, j = 0, at = null, dz = 0) {
     // Клиент 3D присылает наклон прицела (pt): тогда пуля летит по-настоящему, поверх мешков и вниз с них.
     // Без наклона всё как в 2D: низкое укрытие, к которому боец прижался, не мешает стрелять поверх
     const pt = owner ? owner.in.pt : null, solid = pt !== null || at !== null;
     const skip = owner && !solid ? this.walls.filter(b => !b.tall && segRect(x, y, x, y, b, PR + 26) >= 0) : [];
     const b = { id: this.nid++, x, y, vx: Math.cos(a) * w.spd, vy: Math.sin(a) * w.spd, life: w.life, w, owner, skip, hit: new Set(), z: null, vz: 0 };
-    if (pt !== null) { b.z = owner.h + EYE_H; const k = Math.cos(pt); b.vx *= k; b.vy *= k; b.vz = Math.sin(pt) * w.spd; }
+    if (pt !== null) { b.z = owner.h + EYE_H + dz; const k = Math.cos(pt); b.vx *= k; b.vy *= k; b.vz = Math.sin(pt) * w.spd; }
     else if (at !== null) { b.z = at.z; b.vz = (at.to - at.z) / Math.max(.05, at.d / w.spd); }
     this.bullets.push(b);
     this.ev.push(['s', b.id, x | 0, y | 0, b.vx | 0, b.vy | 0, kind, owner ? owner.id : 0, w.life, j, solid ? b.z | 0 : EYE_H, b.vz | 0]);
