@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Host } from './host.js';
-import { Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
+import { Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, movePlayer, groundAt, LOW_H, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
 // node test.js - всё сразу; node test.js rules | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
 const part = process.argv[2], DT = 1 / 30, run = (r, s) => { for (let i = 0; i < s * 30; i++) { r.step(DT); r.ev = []; } };
 const a100 = v => Math.round(v * 100) / 100, idle = { mx: 0, my: 0, ang: 0 };
@@ -23,6 +23,12 @@ for (const map of Object.keys(MAPS)) { // ящики всегда на своб�
   assert.equal([...r.players.values()].filter(p => p.team === 1).length, 3);
   r.input(1, { mx: 'x', my: null, ang: Infinity, n: {} }); run(r, .1);
   assert(Number.isFinite(r.players.get(1).x), 'мусор в управлении не ломает бойца');
+}
+{ // 3D: пуля летит по наклону прицела, поверх мешков, а на мешки можно залезть
+  const shot = (pt, h, dist, type = 'walker') => { const r = new Room('pve', 'port'); r.join(1, 'А', 'spec'); r.phase = 'play'; r.walls = [{ x: 560, y: 480, w: 30, h: 60, tall: false }]; const p = r.players.get(1); Object.assign(p, { x: 500, y: 510, h, ang: 0 }); p.in.pt = pt; r.addEnemy(type, 500 + dist, 510); const e = r.enemies[0]; e.hp = e.max = 1000; r.shoot(p.x, p.y, 0, { dmg: 50, spd: 900, life: 1 }, 'ak', p); for (let i = 0; i < 40; i++) r.stepBullets(1 / 30); return 1000 - e.hp; };
+  assert(shot(0, 0, 250) > 0, 'стоя стреляет поверх мешков'); assert.equal(shot(.6, 0, 250), 0, 'задрал ствол: выше головы'); assert.equal(shot(-.5, 0, 250), 0, 'в землю'); assert.equal(shot(0, 0, 250, 'roach'), 0, 'над тараканом'); assert(shot(-.33, 36, 250, 'roach') > 0, 'с мешков вниз по таракану');
+  const w = [{ x: 560, y: 480, w: 30, h: 60, tall: false }], q = { x: 540, y: 510, h: 0 }; for (let i = 0; i < 20; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x < 550, 'с земли мешки не пройти');
+  q.h = 40; for (let i = 0; i < 4; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x > 560 && groundAt(w, q.x, q.y, 40) === LOW_H, 'в прыжке встаёт на мешки');
 }
 { // укрытие: издалека не пробить, прижавшись можно стрелять поверх
   const duel = (ax, bx) => {
