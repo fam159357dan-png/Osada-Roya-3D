@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict';
 import { Host } from './host.js';
 import { SIEGE, L, FH, HOLES, holeAt, CLIMBS, LIFT, SPAWNS, BRACES, LAMPS } from './public/siege.js';
+import { FOREST, HILLS, ROCKS, hillAt } from './public/forest.js';
 import { floorOf, zoneOf, Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, movePlayer, groundAt, LOW_H, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
 // node test.js - всё сразу; node test.js rules (или siege, logic и maps [карта]) | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
 const part = process.argv[2], DT = 1 / 30, run = (r, s) => { for (let i = 0; i < s * 30; i++) { r.step(DT); r.ev = []; } };
 const flrOf = x => x >= L ? 1 : 0, dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const a100 = v => Math.round(v * 100) / 100, idle = { mx: 0, my: 0, ang: 0 };
 
+if (!part || part === 'rules' || part === 'forest') { // лес: всё достижимо, холмы и скалы, рыцари, Призыватель, дракон, Багровый рыцарь
+  const mk = (cls = 'spec') => { const r = new Room('pve', 'forest'); r.join(1, 'А', cls); r.phase = 'play'; r.queue = ['knight']; r.spawnT = 1e9; r.crates = []; const p = r.players.get(1); p.hp = 1e9; p.inv = 0; p.in.pt = 0; return [r, p]; };
+  const put = (p, x, y, h = 0) => Object.assign(p, { x, y, lx: x, ly: y, h }), sec = (r, s, f) => { for (let i = 0; i < s * 30; i++) { r.step(DT); f?.(r, i); r.ev = []; } };
+  { const [r, p] = mk(); r.flow.update([p]); r.flowBig.update([p]); for (const [x, y] of [...FOREST.gates, ...FOREST.corners]) for (const f of [r.flow, r.flowBig]) assert(f.d[Math.floor(y / 40) * f.w + Math.floor(x / 40)] < 1e6 && f.d[Math.floor(y / 40) * f.w + Math.floor(x / 40)] >= 0, `нет пути от входа ${x},${y}`); for (let i = 0; i < 30; i++) { r.fillCrates(); assert(r.crates.every(c => hillAt(c.x, c.y) === 0 && !r.walls.some(b => segRect(c.x, c.y, c.x, c.y, b, 20) >= 0))); } }
+  { const [r, p] = mk(), [x, y, , z] = HILLS[0]; assert(Math.abs(groundAt(r.walls, x, y, 0) - z) < 1); for (const [a, b, q] of HILLS) for (let k = 0; k < 20; k++) { const t = k / 20 * q, g = Math.abs(hillAt(a + t, b) - hillAt(a + t + 8, b)); assert(g < 14, 'склон слишком крутой'); }
+    const c = ROCKS[0]; r.addEnemy('knight', c.x + c.w / 2, c.y + c.h + 60); put(p, c.x + c.w / 2, c.y + c.h / 2, c.z); const e = r.enemies[0]; let hit = 0; sec(r, 6, r => { hit += r.ev.some(v => v[0] === 'o') ? 1 : 0; }); assert(hit && e.h > 100, `рыцарь должен залезть на скалу: ${e.h | 0} ударов ${hit}`); }
+  for (const t of ['knight', 'kheavy', 'kmage', 'crimson', 'dragon', 'summoner', 'drakling']) for (const g of [0, 5, 8]) { const [r, p] = mk(); put(p, FOREST.C.x, FOREST.C.y); r.addEnemy(t, ...FOREST.gates[g]); const e = r.enemies[0]; let ok = false; for (let i = 0; i < 75 * 30 && !ok; i++) { r.step(DT); r.ev = []; ok = dist2(e, p) < Math.max(ENEMIES[t].keep || 0, ENEMIES[t].range || 120); } assert(ok, `${t} застрял в ${e.x | 0},${e.y | 0}`); }
+  { const [r, p] = mk('spartan'); put(p, 2600, 2300); r.addEnemy('kheavy', 2700, 2300); const e = r.enemies[0]; e.ang = Math.PI; e.up = 1; let h = e.hp; r.hurtEnemy(e, 50, p, 100, 0, 0); assert(Math.abs(h - e.hp - 5) < .01, 'щит держит спереди'); h = e.hp; r.hurtEnemy(e, 30, p, -100, 0, 1); assert(Math.abs(h - e.hp - 90) < .01, 'в шею сзади втрое'); h = e.hp; r.hurtEnemy(e, 30, p, -100, 0, 0); assert(Math.abs(h - e.hp - 30) < .01); }
+  { const [r, p] = mk(); put(p, 2600, 2300); r.addEnemy('kmage', 2750, 2300); const e = r.enemies[0]; let far = 0, bolts = 0; sec(r, 7, r => { far = Math.max(far, dist2(e, p)); bolts += r.ev.filter(v => v[0] === 's' && v[6] === 'arcane').length; }); assert(far > 260 && bolts >= 1 && bolts <= 4, `маг: отбежал на ${far | 0}, выстрелов ${bolts}`); }
+  { const [r, p] = mk(); put(p, 2600, 2300); r.addEnemy('summoner', 2600, 2680); const e = r.enemies[0]; let sh = 0, form = 0, max = 0, weak = 0; sec(r, 16, r => { sh += r.ev.filter(v => v[0] === 's').length && r.enemies.length === 1 ? 1 : 0; form = Math.max(form, r.enemies.filter(q => q.form).length); max = Math.max(max, r.enemies.length); weak = Math.max(weak, p.weak || 0); }); assert.equal(form, 6, 'строй из шести'); assert(max === 7 && weak > 0 && !sh, `${max} ${weak} ${sh}`); }
+  { const [r, p] = mk(); put(p, 2600, 2300); r.addEnemy('dragon', 2600, 2700); const e = r.enemies[0]; sec(r, 2); assert(!e.fly); e.hp = e.max * .45; let top = 0, kd = 0; sec(r, 26, () => { top = Math.max(top, e.h); kd = Math.max(kd, p.kd || 0); put(p, 2600, 2300); }); assert(top > 140 && kd > 0, `дракон: высота ${top | 0}, сбил ${kd}`); }
+  { const [r, p] = mk(); put(p, 2600, 2300); r.addEnemy('crimson', 2600, 2850); const e = r.enemies[0]; let top = 0; sec(r, 40, () => { top = Math.max(top, e.h); put(p, 2600, 2300); }); assert(top > 120, 'прыжок с мечом ' + top); }
+  { const [r] = mk(); r.wave = 9; for (let w = 1; w < 16; w++) assert(r.types(w).every(t => ['knight', 'kheavy', 'kmage', 'drakling'].includes(t))); const n = [...Array(80)].map((_, i) => { const g = FOREST.gates[i % 12]; r.addEnemy(['knight', 'kheavy', 'kmage'][i % 3], g[0] + i % 7 * 6, g[1] + i % 5 * 6); }); const t = performance.now(); sec(r, 3); const ms = (performance.now() - t) / 90; console.log('лес: ход правил при 80 врагах, мс:', ms.toFixed(1)); assert(ms < 25); }
+}
 if (!part || part === 'rules' || part === 'maps') for (const map of Object.keys(MAPS).filter(m => !process.argv[3] || m === process.argv[3])) { // ящики всегда на свободном месте, вся карта проходима
   const r = new Room('pve', map, true);
   if (MAPS[map].doors) { r.walls = MAPS[map].walls; r.flow = new Flow(r.walls, 18); }
@@ -87,11 +102,11 @@ if (!part || part === 'rules' || part === 'logic') {
   r.fire(p, r.gun('salute'), w, { f: true }, 1 / 30); assert.equal(r.bullets.length, 4); for (let i = 0; i < 12; i++) r.stepBullets(1 / 30);
   const ys = [...new Set(r.bullets.map(b => Math.round(b.y)))], zs = [...new Set(r.bullets.map(b => Math.round(b.z)))]; assert.equal(ys.length, 2); assert.equal(zs.length, 2); assert.equal(Math.abs(ys[0] - ys[1]), 2 * w.quad); assert.equal(Math.abs(zs[0] - zs[1]), 2 * w.quad); assert(r.bullets.every(b => b.x === r.bullets[0].x), 'летят вровень');
 }
-for (const map of Object.keys(MAPS)) { // призывателей трое, каждый из своего угла карты, на свободном месте; зовут рыцарей и пауков
+for (const map of Object.keys(MAPS)) { // призывателей трое, каждый из своего угла карты, на свободном месте; зовут только рыцарей и магов
   const r = new Room('pve', map, true); r.join(1, 'А', 'spec'); r.phase = 'play'; r.wave = 3; r.enemies = []; r.queue = r.horde(8, ['summoner']).filter(t => t === 'summoner'); assert.equal(r.queue.length, 3);
-  while (r.queue.length) r.arrive(); const q = r.enemies, side = e => (e.x > W / 2 ? 1 : 0) + (e.y > H / 2 ? 2 : 0); assert.equal(new Set(q.map(side)).size, 3, `углы: ${map} ${q.map(e => [e.x, e.y])}`);
-  for (const e of q) { assert(!r.walls.some(b => segRect(e.x, e.y, e.x, e.y, b, 18) >= 0), 'призыватель в стене'); assert(Math.min(e.x, W - e.x) < 500 && Math.min(e.y, H - e.y) < 500, `далеко от угла: ${map} ${e.x} ${e.y}`); }
-  r.brood(q[0], ENEMIES.summoner); const kids = r.enemies.slice(3).map(e => e.type); assert(kids[0] === 'knight' && kids.every(t => t === 'knight' || t === 'spider')); assert(!ENEMIES.roach);
+  while (r.queue.length) r.arrive(); const q = r.enemies, RW = r.wood ? r.W : W, RH = r.wood ? r.H : H, side = e => (e.x > RW / 2 ? 1 : 0) + (e.y > RH / 2 ? 2 : 0); assert.equal(new Set(q.map(side)).size, 3, `углы: ${map} ${q.map(e => [e.x, e.y])}`);
+  for (const e of q) { assert(!r.walls.some(b => segRect(e.x, e.y, e.x, e.y, b, 18) >= 0), 'призыватель в стене'); assert(Math.min(e.x, RW - e.x) < 560 && Math.min(e.y, RH - e.y) < 560, `далеко от угла: ${map} ${e.x} ${e.y}`); }
+  const Z = q[0]; r.enemies = [Z]; Z.cast = .01; Z.spell = 'gate'; const P9 = r.players.get(1); r.summon(Z, P9, 0, .1); assert.equal(r.gates9.length, 3); for (let i = 0; i < 80; i++) r.stepGates(DT); const kids = r.enemies.slice(1); assert.deepEqual(kids.map(e => e.type).sort(), ['kheavy', 'kheavy', 'kmage', 'kmage', 'knight', 'knight']); assert(kids.every(e => e.form), 'сначала строй'); assert(!ENEMIES.roach);
 }
 { // бег тратит выносливость и быстрее шага, присед медленнее; выдохшийся не бежит
   const r = new Room('pve', 'port'); r.join(1, 'Б', 'spec'); r.phase = 'play'; r.walls = []; r.crates = []; r.box = null; const p = r.players.get(1);

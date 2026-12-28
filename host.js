@@ -51,7 +51,7 @@ export class Host {
   // Бой по присланным настройкам или null, если они испорчены
   make(m) {
     if (!has(MODES, m.mode)) return null;
-    const own = MODES[m.mode].map, map = own || (m.map === 'siege' && m.mode !== 'pve' ? 'port' : m.map); // у миссии своя карта с дверями; лаборатория пока только для волн
+    const own = MODES[m.mode].map, map = own || ((m.map === 'siege' || m.map === 'forest') && m.mode !== 'pve' ? 'port' : m.map); // у миссии своя карта с дверями; лаборатория и лес пока только для волн
     if (!has(MAPS, map) || (!own && MAPS[map].doors)) return null;
     return new Room(m.mode, map, !!m.night, Math.random, Number.isInteger(m.level) && LEVELS[m.level] ? m.level : 0);
   }

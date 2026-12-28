@@ -47,7 +47,7 @@ const KIND = [
 ];
 
 // PX, PY: место и высота на экране; slab: высота перекрытия над точкой, там лежат частицы второго этажа
-export function makeFx(T, scene, U, PX, PY, slab) {
+export function makeFx(T, scene, U, PX, PY, slab, gy = () => 0) {
   const NP = 2400, tex = atlas(T, DRAW, 4, 128), geo = new T.BufferGeometry(), A = {}, vel = new Float32Array(NP * 3), life = new Float32Array(NP), full = new Float32Array(NP), kind = new Uint8Array(NP), spin = new Float32Array(NP), base = new Float32Array(NP * 3), gnd = new Float32Array(NP); let at = 0, hold = 0; // hold: через сколько секунд частица появится
   for (const [k, n] of [['position', 3], ['aC', 4], ['aS', 1], ['aT', 3], ['aV', 3]]) geo.setAttribute(k, A[k] = new T.BufferAttribute(k === 'aV' ? vel : new Float32Array(NP * n), n).setUsage(T.DynamicDrawUsage));
   const mat = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, uniforms: { uP: { value: 600 }, uA: { value: 1.7 }, uL: { value: 1 }, map: { value: tex } },
@@ -63,7 +63,7 @@ export function makeFx(T, scene, U, PX, PY, slab) {
 
   // x, y в единицах правил, h в метрах; скорость: vx, vy в единицах, vh в метрах за секунду
   function spark(x, h, y, vx, vh, vy, t, size, col, k = 0) {
-    const i = at = (at + 1) % NP, q = KIND[k], c = rgb(col); const X9 = PX(x), H9 = h + PY(x), top = slab(X9, y * U); gnd[i] = top && H9 > top - .3 ? top : 0; A.position.setXYZ(i, X9, H9, y * U); vel[i * 3] = vx * U; vel[i * 3 + 1] = vh; vel[i * 3 + 2] = vy * U;
+    const i = at = (at + 1) % NP, q = KIND[k], c = rgb(col); const X9 = PX(x), hl = gy(x, y), H9 = h + PY(x) + (h < hl ? hl : 0), top = slab(X9, y * U); gnd[i] = hl || (top && H9 > top - .3 ? top : 0); A.position.setXYZ(i, X9, H9, y * U); vel[i * 3] = vx * U; vel[i * 3 + 1] = vh; vel[i * 3 + 2] = vy * U;
     full[i] = t; life[i] = t + hold; kind[i] = k; spin[i] = (q.s || 0) * rnd(-1, 1); base.set(c, i * 3); A.aS.setX(i, size); A.aT.setXYZ(i, q.t[Math.random() * q.t.length | 0], k === K.flame ? rnd(-.5, .5) : q.m === 1 ? 0 : rnd(TAU), q.m || 0); A.aC.setXYZW(i, ...c, hold ? 0 : q.in ? -.02 : q.add ? 1 : -1);
   }
   function puff(x, y, n, col, v, size, h = 1, k = 0) { for (let i = 0; i < Math.min(n, 40); i++) { const a = rnd(TAU), s = v * Math.random(); spark(x, h, y, Math.cos(a) * s, rnd(v * U * .8), Math.sin(a) * s, rnd(.35, .75), size * rnd(.5, 1.5), col, k); } }
@@ -94,14 +94,14 @@ export function makeFx(T, scene, U, PX, PY, slab) {
   const marks = new T.InstancedMesh(plane, mm, NM), M = new T.Matrix4(), Q = new T.Quaternion(), Q2 = new T.Quaternion(), P = new T.Vector3(), S = new T.Vector3(), Z = new T.Vector3(0, 0, 1), N = new T.Vector3(), X1 = new T.Vector3(1, 0, 0); marks.count = 0; marks.frustumCulled = false; marks.renderOrder = 1; scene.add(marks);
   // n: нормаль поверхности (в осях сцены)
   function mark(x, h, y, nx, nh, ny, size, t, col = '#ffffff', a = 1) {
-    const i = mi; mi = (mi + 1) % NM; marks.count = mn = Math.max(mn, i + 1); N.set(nx, nh, ny); Q.setFromUnitVectors(Z, N).multiply(Q2.setFromAxisAngle(Z, rnd(TAU))); const e = (nh ? .012 : .05) + (i % 9) * .0012; /* стена ребристая, след лежит поверх рёбер */
+    if (nh === 1 && !h) h = gy(x, y); const i = mi; mi = (mi + 1) % NM; marks.count = mn = Math.max(mn, i + 1); N.set(nx, nh, ny); Q.setFromUnitVectors(Z, N).multiply(Q2.setFromAxisAngle(Z, rnd(TAU))); const e = (nh ? .012 : .05) + (i % 9) * .0012; /* стена ребристая, след лежит поверх рёбер */
     marks.setMatrixAt(i, M.compose(P.set(PX(x) + nx * e, h + PY(x) + nh * e, y * U + ny * e), Q, S.setScalar(size))); mt[i] = t; mc.set([...rgb(col), a], i * 4); marks.instanceMatrix.needsUpdate = plane.attributes.iT.needsUpdate = plane.attributes.iC.needsUpdate = true;
   }
 
   /* ---------- волна по земле ---------- */
   const ringT = (() => { const n = 128, d = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) { const x = (i % n) / 63.5 - 1, y = (i / n | 0) / 63.5 - 1, r = Math.hypot(x, y), a = Math.exp(-(((r - .84) / .07) ** 2)) + .35 * step(.35, .84, r) * (r < .84 ? 1 : 0) * fbm(Math.atan2(y, x) * 4 + 9, r * 3); d.set([255, 255, 255, clamp(a) * 255], i * 4); } const t = new T.DataTexture(d, n, n); t.magFilter = t.minFilter = T.LinearFilter; t.needsUpdate = true; return t; })();
   const waves = Array.from({ length: 5 }, () => { const m = new T.Mesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: ringT, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fog: false })); m.visible = false; m.renderOrder = 2; scene.add(m); return { m, t: 9, d: 1, r: 1 }; }); let wi = 0;
-  function wave(x, y, r, col, d = .38) { const w = waves[wi = (wi + 1) % waves.length]; w.t = 0; w.d = d; w.r = r * U; w.m.position.set(PX(x), .06 + PY(x), y * U); w.m.material.color.set(col); }
+  function wave(x, y, r, col, d = .38) { const w = waves[wi = (wi + 1) % waves.length]; w.t = 0; w.d = d; w.r = r * U; w.m.position.set(PX(x), .06 + PY(x) + gy(x, y), y * U); w.m.material.color.set(col); }
 
   // Взрыв: r в единицах правил, h в метрах. look: fire обычный, nova плазма, salute фейерверк
   function boom(x, y, h, r, look = 'fire', col = '#ff8a2a') {
