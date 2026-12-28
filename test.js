@@ -26,7 +26,7 @@ if (!part || part === 'rules' || part === 'logic') {
 }
 { // 3D: пуля летит по наклону прицела, поверх мешков, а на мешки можно залезть
   const shot = (pt, h, dist, type = 'walker') => { const r = new Room('pve', 'port'); r.join(1, 'А', 'spec'); r.phase = 'play'; r.walls = [{ x: 560, y: 480, w: 30, h: 60, tall: false }]; const p = r.players.get(1); Object.assign(p, { x: 500, y: 510, h, ang: 0 }); p.in.pt = pt; r.addEnemy(type, 500 + dist, 510); const e = r.enemies[0]; e.hp = e.max = 1000; r.shoot(p.x, p.y, 0, { dmg: 50, spd: 900, life: 1 }, 'ak', p); for (let i = 0; i < 40; i++) r.stepBullets(1 / 30); return 1000 - e.hp; };
-  assert(shot(0, 0, 250) > 0, 'стоя стреляет поверх мешков'); assert.equal(shot(.6, 0, 250), 0, 'задрал ствол: выше головы'); assert.equal(shot(-.5, 0, 250), 0, 'в землю'); assert.equal(shot(0, 0, 250, 'roach'), 0, 'над тараканом'); assert(shot(-.33, 36, 250, 'roach') > 0, 'с мешков вниз по таракану');
+  assert(shot(0, 0, 250) > 0, 'стоя стреляет поверх мешков'); assert.equal(shot(.6, 0, 250), 0, 'задрал ствол: выше головы'); assert.equal(shot(-.5, 0, 250), 0, 'в землю'); assert.equal(shot(0, 0, 250, 'spider'), 0, 'над пауком'); assert(shot(-.33, 36, 250, 'spider') > 0, 'с мешков вниз по пауку');
   const w = [{ x: 560, y: 480, w: 30, h: 60, tall: false }], q = { x: 540, y: 510, h: 0 }; for (let i = 0; i < 20; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x < 550, 'с земли мешки не пройти');
   q.h = 40; for (let i = 0; i < 4; i++) movePlayer(q, 1, 0, 'spec', 1, w, 1 / 30); assert(q.x > 560 && groundAt(w, q.x, q.y, 40) === LOW_H, 'в прыжке встаёт на мешки');
 }
@@ -34,6 +34,12 @@ if (!part || part === 'rules' || part === 'logic') {
   const r = new Room('pve', 'port'); r.join(1, 'Ш', 'jester'); r.phase = 'play'; r.walls = []; const p = r.players.get(1); Object.assign(p, { x: 500, y: 500, ang: 0, cd: 0 }); p.in.pt = 0; const w = WEAPONS.salute;
   r.fire(p, r.gun('salute'), w, { f: true }, 1 / 30); assert.equal(r.bullets.length, 4); for (let i = 0; i < 12; i++) r.stepBullets(1 / 30);
   const ys = [...new Set(r.bullets.map(b => Math.round(b.y)))], zs = [...new Set(r.bullets.map(b => Math.round(b.z)))]; assert.equal(ys.length, 2); assert.equal(zs.length, 2); assert.equal(Math.abs(ys[0] - ys[1]), 2 * w.quad); assert.equal(Math.abs(zs[0] - zs[1]), 2 * w.quad); assert(r.bullets.every(b => b.x === r.bullets[0].x), 'летят вровень');
+}
+for (const map of Object.keys(MAPS)) { // призывателей трое, каждый из своего угла карты, на свободном месте; зовут рыцарей и пауков
+  const r = new Room('pve', map, true); r.join(1, 'А', 'spec'); r.phase = 'play'; r.wave = 3; r.enemies = []; r.queue = r.horde(8, ['summoner']).filter(t => t === 'summoner'); assert.equal(r.queue.length, 3);
+  while (r.queue.length) r.arrive(); const q = r.enemies, side = e => (e.x > W / 2 ? 1 : 0) + (e.y > H / 2 ? 2 : 0); assert.equal(new Set(q.map(side)).size, 3, `углы: ${map} ${q.map(e => [e.x, e.y])}`);
+  for (const e of q) { assert(!r.walls.some(b => segRect(e.x, e.y, e.x, e.y, b, 18) >= 0), 'призыватель в стене'); assert(Math.min(e.x, W - e.x) < 500 && Math.min(e.y, H - e.y) < 500, `далеко от угла: ${map} ${e.x} ${e.y}`); }
+  r.brood(q[0], ENEMIES.summoner); const kids = r.enemies.slice(3).map(e => e.type); assert(kids[0] === 'knight' && kids.every(t => t === 'knight' || t === 'spider')); assert(!ENEMIES.roach);
 }
 { // бег тратит выносливость и быстрее шага, присед медленнее; выдохшийся не бежит
   const r = new Room('pve', 'port'); r.join(1, 'Б', 'spec'); r.phase = 'play'; r.walls = []; r.crates = []; r.box = null; const p = r.players.get(1);

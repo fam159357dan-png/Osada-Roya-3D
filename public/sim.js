@@ -22,7 +22,7 @@ export const MODES = {
   cargo:  { name: '6. Тяжёлый груз',     about: 'Принесите энергоблоки к лифту. Носильщик медленный и не стреляет, прикройте его.' },
   hunt:   { name: '7. Гнездо',           about: 'Матку лечат коконы. Разделитесь и разбейте все за 10 секунд, иначе отрастут. Потом добейте её.' },
   evac:   { name: '8. Последний рейс',   about: 'Найдите трёх выживших, держите площадку до посадки корабля и за 2 минуты улетайте все вместе.' },
-  pve:    { name: 'Волны орды',          about: '15 волн, семь разных боссов: на 3-й Призыватель, на 5-й Дракон. В конце два сразу. Держитесь вместе.' },
+  pve:    { name: 'Волны орды',          about: '15 волн, семь разных боссов: на 3-й три Призывателя, на 5-й Дракон. В конце все они сразу. Держитесь вместе.' },
   caravan: { name: 'Волны: караван',    about: 'Ведите платформу от остановки к остановке. На каждой волна. Платформу можно потерять, чините её на F.' },
   holdout: { name: 'Волны: удержание',  about: '8 точек по очереди. Стойте в круге, пока он не заполнится. На каждой третьей точке босс.' },
   nests:  { name: 'Зачистка',            about: 'Найдите и уничтожьте 5 гнёзд, затем отбейте последнюю атаку.' },
@@ -110,10 +110,9 @@ export const ENEMIES = {
   // fire: огонь накрывает большую площадь вокруг цели; portal: призванные выходят из порталов
   dragon:  { name: 'Дракон', hp: 2300, spd: 60, dmg: 44, r: 56, cd: 3.4, range: 640, ch: 12, heavy: 1, big: 1, boss: 1, fire: 1, fan: [-.42, -.28, -.14, 0, .14, .28, .42], brood: ['drakling'] },
   drakling: { hp: 44,  spd: 150, dmg: 8,  r: 14, cd: 2.2, range: 280 },
-  summoner: { name: 'Призыватель', hp: 1500, spd: 62, dmg: 26, r: 26, cd: 3, range: 620, ch: 9, heavy: 1, big: 1, boss: 1, portal: 1, fan: [-.16, 0, .16], brood: ['knight', 'spider', 'roach', 'spider', 'roach'] },
-  knight:  { hp: 88,   spd: 86,  dmg: 13, r: 15, cd: .9, armor: .6 },
+  summoner: { name: 'Призыватель', hp: 600, spd: 66, dmg: 22, r: 20, cd: 5, range: 620, ch: 9, heavy: 1, big: 1, boss: 1, portal: 1, fan: [-.16, 0, .16], brood: ['knight', 'spider', 'spider'] },
+  knight:  { hp: 150,  spd: 80,  dmg: 17, r: 18, cd: .9, armor: .6 },
   spider:  { hp: 44,   spd: 168, dmg: 9,  r: 14, cd: .8 },
-  roach:   { hp: 26,   spd: 205, dmg: 6,  r: 11, cd: .7 },
   nest:    { hp: 700,  spd: 0,   dmg: 0,  r: 34, cd: 4.5, ch: 4, heavy: 1 },
   cocoon:  { hp: 450,  spd: 0,   dmg: 0,  r: 30, cd: 6, ch: 3, heavy: 1 },
 };
@@ -231,7 +230,7 @@ export function collide(o, r, walls) {
 // Присед: ниже ростом и медленнее, мешки прикрывают. Бег: быстрее, тратит выносливость (секунды), стрелять на бегу нельзя
 export const CROUCH = .52, SPRINT = 1.5, STAMINA = 5, SQUAT_H = 24;
 export const TALL_H = 104, LOW_H = 36, EYE_H = 55, STEP_H = 26, HOP = 232, FALL = 620;
-export const TALLNESS = { dragon: 205, colossus: 180, plague: 156, butcher: 144, tank: 130, queen: 105, summoner: 124, nest: 72, cocoon: 64, skitter: 38, spitter: 52, spider: 34, roach: 16, knight: 56, drakling: 118 };
+export const TALLNESS = { dragon: 205, colossus: 180, plague: 156, butcher: 144, tank: 130, queen: 105, summoner: 88, nest: 72, cocoon: 64, skitter: 38, spitter: 52, spider: 34, knight: 88, drakling: 118 };
 export const tallOf = t => TALLNESS[t] || 72;
 export const solids = (walls, h) => h > STEP_H ? walls.filter(b => b.tall) : walls;
 export const groundAt = (walls, x, y, h) => h > STEP_H && walls.some(b => !b.tall && x > b.x - 8 && y > b.y - 8 && x < b.x + b.w + 8 && y < b.y + b.h + 8) ? LOW_H : 0;
@@ -625,7 +624,7 @@ export class Room {
   horde(n, boss) {
     const types = this.types(), total = Math.round(n * (.6 + .4 * this.players.size) * this.lv.n), list = Array.from({ length: total }, () => this.pick(types));
     if (total >= 14 && this.wave >= 6) list.push('tank'); // очередь идёт с конца: танк в первых рядах
-    if (boss) list.splice(total >> 1, 0, ...(boss === true ? [this.pick(BOSSES)] : boss));
+    if (boss) list.splice(total >> 1, 0, ...(boss === true ? [this.pick(BOSSES)] : boss).flatMap(t => t === 'summoner' ? [t, t, t] : [t])); // призыватели приходят втроём
     return list;
   }
   goal() {
@@ -677,9 +676,19 @@ export class Room {
     const q = s.length ? this.pick(s)[1] : this.pick(all);
     return { x: q.x + this.rand() * 40 - 20, y: q.y + this.rand() * 40 - 20 };
   }
+  // Свободное место у следующего по кругу угла карты (в «Прорыве» и «Ключах» у угла секции), но не вплотную к бойцам
+  corner(area = this.mission === 'sector' ? this.area : this.mission === 'keys' ? HALL : { x: 0, y: 0, w: W, h: H }) {
+    const alive = [...this.players.values()].filter(p => p.st < 2); let best;
+    for (let i = 0; i < 4; i++) {
+      const k = this.cornerN = ((this.cornerN ?? (this.rand() * 4 | 0)) + 1) % 4, c = { x: area.x + (k & 2 ? area.w : 0), y: area.y + (k + 1 & 2 ? area.h : 0) }; let far = Infinity; best = null;
+      for (let x = area.x + 60; x <= area.x + area.w - 60; x += 40) for (let y = area.y + 60; y <= area.y + area.h - 60; y += 40) { const q = Math.hypot(x - c.x, y - c.y); if (q < far && !this.walls.some(b => segRect(x, y, x, y, b, 40) >= 0)) { far = q; best = { x, y }; } }
+      if (best && alive.every(p => dist(p, best) > 450)) break;
+    }
+    return best || this.place();
+  }
   arrive() {
-    const s = this.place();
-    this.addEnemy(this.queue.pop(), s.x, s.y);
+    const type = this.queue.pop(), s = type === 'summoner' ? this.corner() : this.place();
+    this.addEnemy(type, s.x, s.y); if (type === 'summoner') this.ev.push(['y', s.x | 0, s.y | 0]);
     if (this.mission === 'sector' || this.mission === 'keys') this.ev.push(['v', s.x | 0, s.y | 0]);
   }
   spawnQueue(dt, gap = Math.max(.12, .7 - this.wave * .05) / this.lv.n) {
@@ -1339,7 +1348,7 @@ export class Room {
     }
   }
 
-  brood(e, c) { if (c.brood && this.enemies.length < this.lv.cap - 10) for (let k = 0; k < (c.portal ? 3 : 2); k++) { const a = this.rand() * 6.28, d = c.portal ? 120 : 34, x = Math.max(60, Math.min(W - 60, e.x + Math.cos(a) * d)), y = Math.max(60, Math.min(H - 60, e.y + Math.sin(a) * d)); this.addEnemy(this.pick(c.brood), x, y); if (c.portal) this.ev.push(['y', x | 0, y | 0]); } }
+  brood(e, c) { if (c.brood && this.enemies.length < this.lv.cap - 10) for (let k = 0; k < 2; k++) { const a = this.rand() * 6.28, d = c.portal ? 120 : 34, x = Math.max(60, Math.min(W - 60, e.x + Math.cos(a) * d)), y = Math.max(60, Math.min(H - 60, e.y + Math.sin(a) * d)); this.addEnemy(c.portal && !k ? 'knight' : this.pick(c.brood), x, y); if (c.portal) this.ev.push(['y', x | 0, y | 0]); } }
 
   // Общая часть кадра для всех; личная часть - в me()
   snapshot() {
