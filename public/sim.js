@@ -23,7 +23,7 @@ export const MODES = {
   cargo:  { name: '6. Тяжёлый груз',     about: 'Принесите энергоблоки к лифту. Носильщик медленный и не стреляет, прикройте его.' },
   hunt:   { name: '7. Гнездо',           about: 'Матку лечат коконы. Разделитесь и разбейте все за 10 секунд, иначе отрастут. Потом добейте её.' },
   evac:   { name: '8. Последний рейс',   about: 'Найдите трёх выживших, держите площадку до посадки корабля и за 2 минуты улетайте все вместе.' },
-  pve:    { name: 'Волны орды',          about: '15 волн, семь разных боссов: на 3-й три Призывателя, на 5-й Дракон. В конце все они сразу. Держитесь вместе.' },
+  pve:    { name: 'Волны орды',          about: '15 волн, на 3-й, 5-й, 7-й и дальше боссы. Первым выходит зомби-щупальца: не дайте ему вас коснуться. Держитесь вместе.' },
   caravan: { name: 'Волны: караван',    about: 'Ведите платформу от остановки к остановке. На каждой волна. Платформу можно потерять, чините её на F.' },
   holdout: { name: 'Волны: удержание',  about: '8 точек по очереди. Стойте в круге, пока он не заполнится. На каждой третьей точке босс.' },
   nests:  { name: 'Зачистка',            about: 'Найдите и уничтожьте 5 гнёзд, затем отбейте последнюю атаку.' },
@@ -33,8 +33,8 @@ export const MODES = {
 // dmg урон, rps выстрелов в секунду, mag магазин, res запас, rl перезарядка, wt множитель скорости бойца,
 // dual стреляет сразу с двух рук, pellets снарядов за выстрел, pierce струя насквозь, size её толщина, special временное оружие без расхода патронов
 export const WEAPONS = {
-  grom:     { name: 'Разрывная пушка «Гром»', dmg: 45, rps: 3,   mag: 8,   res: 56,  rl: 2.6, spread: .03, spd: 780,  life: 1,   wt: .8,  splash: 85 },
-  blaster:  { name: 'Бластер «Искра»',        dmg: 12, rps: 14,  mag: 70,  res: 420, rl: 1.7, spread: .07, spd: 1050, life: .7,  wt: 1 },
+  grom:     { name: 'Разрывная пушка «Гром»', dmg: 62, rps: 3,   mag: 8,   res: 56,  rl: 2.6, spread: .03, spd: 780,  life: 1,   wt: .8,  splash: 85 },
+  blaster:  { name: 'Бластер «Искра»',        dmg: 22, rps: 14,  mag: 70,  res: 420, rl: 1.7, spread: .07, spd: 1050, life: .7,  wt: 1 },
   ak:       { name: 'Автомат АК',             dmg: 19, rps: 10,  mag: 30,  res: 240, rl: 1.7, spread: .06, spd: 1200, life: .75, wt: 1 },
   carbine:  { name: 'Тактический карабин',    dmg: 17, rps: 11,  mag: 30,  res: 270, rl: 1.2, spread: .025, spd: 1300, life: .75, wt: 1.04 },
   lmg:      { name: 'Пулемёт',                dmg: 17, rps: 13,  mag: 100, res: 300, rl: 3.8, spread: .09, spd: 1200, life: .8,  wt: .86 },
@@ -50,7 +50,7 @@ export const WEAPONS = {
   rail:     { name: 'Рельсотрон',             dmg: 170, rps: 1.3, mag: 6,  res: 36,  rl: 2.2, spread: 0, spd: 2600, life: .6, wt: .92, pierce: true, size: 7, rare: true },
   nova:     { name: 'Плазмомёт «Нова»',       dmg: 30, rps: 6,   mag: 30,  res: 180, rl: 2,   spread: .05, spd: 820, life: 1,  wt: .95, splash: 70, rare: true },
   rotor:    { name: 'Роторный пулемёт',       dmg: 14, rps: 20,  mag: 160, res: 480, rl: 4.2, spread: .1,  spd: 1250, life: .75, wt: .76, rare: true },
-  salute:   { name: 'Четыре фейерверка',      dmg: 14, rps: 1.5, mag: 12,  res: 84,  rl: 2,   spread: 0, spd: 640,  life: 1.05, wt: 1, quad: 8, splash: 62, rare: true },
+  salute:   { name: 'Четыре фейерверка',      dmg: 30, rps: 1.5, mag: 12,  res: 84,  rl: 2,   spread: 0, spd: 640,  life: 1.05, wt: 1, quad: 8, splash: 84, rare: true },
   // blade - вид удара из MELEE: оружие ближнего боя в руках, патроны не нужны
   sword:    { name: 'Меч',                    blade: 'sword', dmg: 0, rps: 1, mag: 1, res: 0, rl: 1, spread: 0, spd: 1, life: 1, wt: 1 },
   spear:    { name: 'Копьё',                  blade: 'spear', dmg: 0, rps: 1, mag: 1, res: 0, rl: 1, spread: 0, spd: 1, life: 1, wt: 1 },
@@ -70,6 +70,7 @@ export const ITEMS = {
 export const SLOTS = Object.keys(ITEMS); // ячейки бойца: 0 и 1 оружие, 2-5 предметы по порядку, 6 временное оружие
 const TEMP = 6;
 // Броня расходуется раньше здоровья: каска обычная, бронежилет повышенная
+const AUTO_AMMO = 170, WARRIOR = 1.5;
 export const ARMOR = { helm: 40, vest: 100 };
 export const MELEE = {
   saw:   { name: 'Цепной клинок',      dmg: 38, range: 66, arc: 1.5, cd: .13 },
@@ -85,12 +86,12 @@ export const MELEE = {
 export const CLASSES = {
   titan:   { name: 'Титан',       about: 'Медленный, броня держит треть урона, сильный цепной клинок. Q: ракетный удар по области.', hp: 170, spd: 190, armor: .67, gun: 'grom', melee: 'saw', ab: { name: 'Ракетный удар', t: 4, aim: true } },
   phantom: { name: 'Фантом',      about: 'Нанокостюм, скорострельный бластер, меч. Q: купол, под которым отряд неуязвим.',   hp: 100, spd: 220, gun: 'blaster', melee: 'slash', ab: { name: 'Купол', t: 8 } },
-  spec:    { name: 'Спецназовец', about: 'Автомат АК, пожарный топор. Q: дымовая граната, враги в дыму слепнут.',          hp: 120, spd: 220, gun: 'ak',      melee: 'axe', ab: { name: 'Дымовая граната', t: 1, aim: true } },
+  spec:    { name: 'Спецназовец', about: 'Автомат АК, пожарный топор. Q: два дрона отвлекают зомби, стреляют и взрываются.',          hp: 120, spd: 220, gun: 'ak',      melee: 'axe', ab: { name: 'Два дрона', t: 20 } },
   shooter: { name: 'Стрелок',     about: 'Точный карабин, мачете. Q: лечит отряд рядом. E: даёт ему патроны.', hp: 105, spd: 232, gun: 'carbine', melee: 'machete', ab: { name: 'Лечение / патроны', t: 8 } },
   gunner:  { name: 'Пулемётчик',  about: 'Большая лента, приклад отбрасывает. Q: огонь без перезарядки и расхода патронов.', hp: 135, spd: 215, gun: 'lmg',     melee: 'butt', ab: { name: 'Шквал', t: 8 } },
-  spartan: { name: 'Спартанец',   about: 'Меч и копьё, лучший урон вблизи. E: щит. G: град стрел вместо гранат. Q: шеренга бросает копья.', hp: 150, spd: 228, might: 1.5, shield: true, gun: 'sword', gun2: 'spear', melee: 'sword', ab: { name: 'Бросок копий', t: 6, aim: true } },
-  jugg:    { name: 'Джаггернаут',    about: 'Самая толстая броня и роторный пулемёт, но медленный. Q: 8 секунд почти неуязвим и стреляет без перезарядки.', hp: 220, spd: 178, armor: .6, gun: 'rotor', melee: 'butt', ab: { name: 'Напролом', t: 8 } },
-  jester:  { name: 'Шут',         about: 'Бьёт игрушечным молотком, пускает волной по 4 фейерверка. Q: взрывное пианино, а отряд лечится от скримера.', hp: 112, spd: 228, gun: 'salute', melee: 'toy', ab: { name: 'Мега-шутка: пианино', t: 2, aim: true } },
+  spartan: { name: 'Спартанец',   about: 'Меч и копьё, лучший урон вблизи. E: щит. G: град стрел вместо гранат. Q: Дух Воина, 30 секунд он больше и сильнее.', hp: 150, spd: 228, might: 1.5, shield: true, gun: 'sword', gun2: 'spear', melee: 'sword', ab: { name: 'Дух Воина', t: 30 } },
+  jugg:    { name: 'Джаггернаут',    about: 'Самая толстая броня и роторный пулемёт, но медленный. Q: ставит турель, зомби бьют её первой. F с двумя патронами: зарядить.', hp: 220, spd: 178, armor: .6, gun: 'rotor', melee: 'butt', ab: { name: 'Турель', t: 1 } },
+  jester:  { name: 'Шут',         about: 'Бьёт игрушечным молотком, пускает волной по 4 фейерверка. Q: пианино давит всех под собой, а потом взрывается.', hp: 112, spd: 228, gun: 'salute', melee: 'toy', ab: { name: 'Мега-шутка: пианино', t: 2, aim: true } },
 };
 // heavy не отлетает от ударов, его здоровье растёт с числом бойцов; big крупный, ломится через мешки; boss не замерзает целиком
 // armor доля урона от пуль; fan углы плевков; brood кого зовёт; boom радиус взрыва при гибели; rush скорость рывка; slam удар по земле
@@ -115,7 +116,11 @@ export const ENEMIES = {
   drakling: { hp: 44,  spd: 150, dmg: 8,  r: 14, cd: 2.2, range: 280 },
   summoner: { name: 'Призыватель', hp: 600, spd: 66, dmg: 22, r: 20, cd: 5, range: 620, ch: 9, heavy: 1, big: 1, boss: 1, portal: 1, fan: [-.16, 0, .16], brood: ['knight', 'spider', 'spider'] },
   knight:  { hp: 150,  spd: 80,  dmg: 17, r: 18, cd: .9, armor: .6 },
-  spider:  { hp: 44,   spd: 168, dmg: 9,  r: 14, cd: .8 },
+  spider:  { hp: 44,   spd: 168, dmg: 9,  r: 14, cd: .8, range: 440 },
+  // Зомби-щупальца: слеп и почти глух, выходит первым. Коснулся щупальцем бойца: тревога, вся орда идёт туда
+  feeler:  { hp: 300,  spd: 44,  dmg: 14, r: 22, cd: 1.2, red: 1, ch: 4, reach: 200 },
+  // Паучок из ящика: пугает, а кусает едва
+  hugger:  { hp: 10,   spd: 215, dmg: 3,  r: 9,  cd: 1 },
   nest:    { hp: 700,  spd: 0,   dmg: 0,  r: 34, cd: 4.5, ch: 4, heavy: 1 },
   cocoon:  { hp: 450,  spd: 0,   dmg: 0,  r: 30, cd: 6, ch: 3, heavy: 1 },
 };
@@ -194,10 +199,11 @@ const CRATES = ['gun', 'gun', 'gun', 'med', 'syr', 'syr', 'syr', 'ammo', 'ammo',
 const SPAWNS = [.02, .2, .4, .6, .8, .98].flatMap(k => [[k * W, 60], [k * W, H - 60]]).concat([.25, .5, .75].flatMap(k => [[60, k * H], [W - 60, k * H]]));
 
 // То, что бывает только в отдельных миссиях
-const fresh = () => ({ levers: [], pull: 0, cells: [], lift: null, cart: null, blocks: [], npcs: [], ship: null, saved: 0, graves: [], regrow: 0, clock: 0, total: 0, zones: [], siege: false, point: null });
+const fresh = () => ({ levers: [], pull: 0, cells: [], lift: null, cart: null, blocks: [], npcs: [], ship: null, saved: 0, graves: [], pianos: [], drones: [], alarm: null, regrow: 0, clock: 0, total: 0, zones: [], siege: false, point: null });
 const BOSSES = Object.keys(ENEMIES).filter(k => ENEMIES[k].boss);
 // Кто выходит на особых волнах «Орды»
 const WAVE_BOSS = { 3: ['summoner'], 5: ['dragon'], 7: ['butcher'], 8: ['queen'], 9: ['tank', 'tank'], 10: ['colossus'], 13: ['plague'], 15: ['dragon', 'summoner'] };
+const LAB_BOSS = { 3: ['brute', 'brute'], 5: ['butcher'], 7: ['queen'], 9: ['tank', 'tank'], 10: ['colossus'], 13: ['plague'], 15: ['colossus', 'butcher', 'brute'] };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), a100 = v => Math.round(v * 100) / 100;
 const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
@@ -240,7 +246,7 @@ export function collide(o, r, walls, skip) {
 // Присед: ниже ростом и медленнее, мешки прикрывают. Бег: быстрее, тратит выносливость (секунды), стрелять на бегу нельзя
 export const CROUCH = .52, SPRINT = 1.5, STAMINA = 5, SQUAT_H = 24;
 export const TALL_H = 104, LOW_H = 36, EYE_H = 55, STEP_H = 26, HOP = 232, FALL = 620;
-export const TALLNESS = { dragon: 205, colossus: 180, plague: 156, butcher: 144, tank: 130, brute: 118, queen: 105, summoner: 88, nest: 72, cocoon: 64, skitter: 38, spitter: 52, spider: 34, knight: 88, drakling: 118 };
+export const TALLNESS = { dragon: 205, colossus: 180, plague: 156, butcher: 144, tank: 130, brute: 118, queen: 105, summoner: 88, nest: 72, cocoon: 64, skitter: 38, spitter: 52, spider: 34, knight: 88, feeler: 84, hugger: 14, drakling: 118 };
 export const tallOf = t => TALLNESS[t] || 72;
 // На что можно запрыгнуть: верх ниже ступни или чуть выше неё. low: присед или скольжение, тогда пролезает в щели
 export const LEDGE = 14, SLIDE = .7, SLIDE_CD = 1.3, slideMul = t => 1 + 1.25 * Math.max(0, t) / SLIDE;
@@ -321,7 +327,8 @@ export class Flow {
 }
 
 // Урон по частям тела у тех, кто похож на человека: голова 1.8, тело 1, руки и ноги 0.7
-const HUMAN = new Set(['brute', 'walker', 'runner', 'armored', 'spewer', 'boomer', 'tank', 'butcher', 'colossus', 'plague', 'knight', 'summoner']);
+const HUMAN = new Set(['feeler', 'brute', 'walker', 'runner', 'armored', 'spewer', 'boomer', 'tank', 'butcher', 'colossus', 'plague', 'knight', 'summoner']);
+const BLADES = new Set(['sword', 'spear', 'slash', 'axe', 'machete', 'saw']), STRIKES = { sword: [0, 1, 2, 3], toy: [0, 0, 1, 2], axe: [0, 1, 2], slash: [0, 1, 2], machete: [1, 2, 0], butt: [3, 3, 1] };
 export const zoneOf = (e, x, y, z, ux, uy) => { if (!HUMAN.has(e.type)) return 1; const k = (z - (e.h || 0)) / tallOf(e.type), side = Math.abs((x - e.x) * uy - (y - e.y) * ux) / ENEMIES[e.type].r; return k > .82 ? side < .75 ? 1.8 : 1 : k < .42 || side > .62 ? .7 : 1; };
 
 export class Room {
@@ -472,6 +479,7 @@ export class Room {
     this.stepEnemies(dt);
     this.stepBullets(dt);
     if (this.lab) this.stepSiege(dt);
+    this.stepGear(dt);
     this.nades = this.nades.filter(n => {
       if ((n.t -= dt) > 0) return true;
       if (n.smoke) { this.smokes.push({ x: n.x, y: n.y, t: n.r === PUFF ? 6 : 9, r: n.r, team: n.owner.team }); return false; }
@@ -520,6 +528,26 @@ export class Room {
   stepSiege(dt) {
     const e = this.el; if (e.z !== e.to) e.z = e.to > e.z ? Math.min(e.to, e.z + LIFT.speed * dt) : Math.max(e.to, e.z - LIFT.speed * dt);
     if (this.brT > 0 && (this.brT -= dt) <= 0) this.cells.push({ ...this.spot(), by: null, brace: 1 });
+  }
+  // Турель Джаггернаута, дроны Спецназовца, пианино Шута
+  stepGear(dt) {
+    for (const t of this.turrets) if (t.auto && t.hp > 0) {
+      t.cd -= dt; const e = this.enemies.filter(e => dist(e, t) < 720 && sees(this.walls, t.x, t.y, e.x, e.y)).sort((a, b) => dist(a, t) - dist(b, t))[0]; if (!e) continue; const a = Math.atan2(e.y - t.y, e.x - t.x); t.ang += Math.atan2(Math.sin(a - t.ang), Math.cos(a - t.ang)) * Math.min(1, dt * 9);
+      if (t.cd <= 0 && t.ammo > 0 && angDiff(a, t.ang) < .25) { t.cd = 1 / 15; t.ammo--; const w = WEAPONS.rotor; this.shoot(t.x + Math.cos(t.ang) * 26, t.y + Math.sin(t.ang) * 26, t.ang + (this.rand() - .5) * .12, { ...w, dmg: 16 }, 'rotor', this.players.get(t.auto) || t.owner, 0, { z: 46, to: (e.h || 0) + tallOf(e.type) * .55, d: dist(e, t) }); }
+    }
+    this.turrets = this.turrets.filter(t => !t.auto || t.hp > 0);
+    this.drones = this.drones.filter(d => {
+      d.t -= dt; d.cd -= dt; d.a += dt * 2.6; const near = this.enemies.filter(e => dist(e, d) < 620 && sees(this.walls, d.x, d.y, e.x, e.y)).sort((a, b) => dist(a, d) - dist(b, d)), e = near[0], c = e || d.owner, q = { x: c.x + Math.cos(d.a) * (e ? 95 : 55), y: c.y + Math.sin(d.a) * (e ? 95 : 55) }, l = Math.hypot(q.x - d.x, q.y - d.y) || 1, v = Math.min(l, 260 * dt);
+      if (dist(d, d.owner) > 900 && flr(d.x) !== flr(d.owner.x)) { d.x = d.owner.x; d.y = d.owner.y; } d.x += (q.x - d.x) / l * v; d.y += (q.y - d.y) / l * v; collide(d, 8, this.walls, b => !b.tall); d.h = 62 + Math.sin(d.a * 1.7) * 9;
+      if (e && d.cd <= 0) { d.cd = .22; this.shoot(d.x, d.y, Math.atan2(e.y - d.y, e.x - d.x), { ...WEAPONS.smg, dmg: 9 }, 'smg', d.owner, 0, { z: d.h, to: (e.h || 0) + tallOf(e.type) * .6, d: dist(e, d) }); }
+      if (d.t > 0 && d.hp > 0 && this.enemies.filter(e => dist(e, d) < 78).length < 4) return true;
+      this.ev.push(['h', 0, d.x | 0, d.y | 0, 3, 130, 60]); for (const e of [...this.enemies]) if (dist(e, d) < 130 + ENEMIES[e.type].r) this.hurtEnemy(e, 220, d.owner, (e.x - d.x) * 3, (e.y - d.y) * 3, HUMAN.has(e.type) ? 2 : 6); return false;
+    });
+    this.pianos = this.pianos.filter(p => {
+      if ((p.t -= dt) > 0) return true; const hit = (r, dmg, push, how) => { for (const e of [...this.enemies]) if (dist(e, p) < r + ENEMIES[e.type].r) { const a = Math.atan2(e.y - p.y, e.x - p.x); this.hurtEnemy(e, dmg, p.owner, Math.cos(a) * push, Math.sin(a) * push, how); } };
+      if (!p.down) { p.down = 1; p.t = 2; hit(95, 1200, 0, 4); this.ev.push(['c', -1, 9, p.x | 0, p.y | 0]); return true; }
+      this.ev.push(['h', 0, p.x | 0, p.y | 0, 3, 230, 20]); hit(300, 70, 1500, 6); return false;
+    });
   }
   boomOps(x, y, r, dmg) { if (this.lab) this.lab.opens.forEach((b, k) => { if (Math.hypot(x - clamp(x, b.x, b.x + b.w), y - clamp(y, b.y, b.y + b.h)) < r) this.hurtOp(k, dmg); }); }
   // F у двери: коротко открыть или закрыть, с жёлтым ящиком в руках подпереть, у сломанной держать и чинить. F у лифта: поехать
@@ -693,6 +721,9 @@ export class Room {
     for (let k = Math.round(n * (.6 + .4 * this.players.size) * this.lv.n / 2) || 1; k > 0; k--) { const s = this.place(area); this.addEnemy(this.pick(this.types()), s.x, s.y); this.ev.push(['v', s.x | 0, s.y | 0]); }
   }
   types(w = this.wave) {
+    if (this.lab) { // только зомби, жуки и мутанты: рыцари, призыватели и дракон живут в лесу
+      const t = ['walker', 'walker', 'walker', 'runner', 'runner']; if (w >= 2) t.push('spider', 'skitter'); if (w >= 3) t.push('boomer', 'spider'); if (w >= 4) t.push('spitter', 'armored', 'brute'); if (w >= 5) t.push('spewer'); if (w >= 6) t.push('runner', 'spider', 'armored'); if (w >= 9) t.push('brute', 'spewer', 'boomer'); return t;
+    }
     const types = ['walker', 'walker', 'walker'];
     if (w >= 2) types.push('runner', 'skitter');
     if (w >= 3) types.push('skitter', 'boomer');
@@ -705,6 +736,7 @@ export class Room {
   // boss: true - случайный босс, список - именно эти
   horde(n, boss) {
     const types = this.types(), total = Math.round(n * (.6 + .4 * this.players.size) * this.lv.n), list = Array.from({ length: total }, () => this.pick(types));
+    if (this.lab && this.mission === 'pve') { list.push('feeler'); if (this.wave > 5) list.push('feeler'); } // выходит первым, когда тихо
     if (total >= 14 && this.wave >= 6) list.push('tank'); // очередь идёт с конца: танк в первых рядах
     if (boss) list.splice(total >> 1, 0, ...(boss === true ? [this.pick(BOSSES)] : boss).flatMap(t => t === 'summoner' ? [t, t, t] : [t])); // призыватели приходят втроём
     return list;
@@ -782,7 +814,7 @@ export class Room {
   stepMission(dt) {
     if (this.phase === 'break' && !this.timer) {
       this.phase = 'play'; this.mirT = 8 + this.rand() * 12;
-      this.queue = this.horde(8 + 5 * this.wave, this.core ? this.wave % 3 === 0 : WAVE_BOSS[this.wave]);
+      this.queue = this.horde(8 + 5 * this.wave, this.core ? this.wave % 3 === 0 : (this.lab ? LAB_BOSS : WAVE_BOSS)[this.wave]);
     }
     if (this.phase !== 'play' || this.lost()) return;
     const n = this.players.size, clean = () => !this.queue.length && !this.enemies.length;
@@ -1067,22 +1099,22 @@ export class Room {
   charge(p, n) { if (!p.ab) p.ch = Math.min(1, p.ch + n / CHARGE * (p.tur ? .5 : 1)); }
   ability(p, i, ammo) {
     if (p.ch < 1 || p.ab || this.phase !== 'play') return;
-    if (p.cls === 'jester') {
+    if (p.cls === 'jester') { // упало, придавило, постояло две секунды и взорвалось
       const to = strikeTarget(p.x, p.y, i.qx, i.qy, this.walls);
-      this.nades.push({ ...to, t: 1.1, w: { dmg: 260, splash: 220 }, owner: p }); this.ev.push(['n', p.x | 0, p.y | 0, to.x | 0, to.y | 0, 1.1], ['j', p.id]);
-      for (const o of this.mates(p, 1e5)) o.hp = Math.min(CLASSES[o.cls].hp, o.hp + CLASSES[o.cls].hp * .45);
+      this.pianos.push({ ...to, t: 1.1, down: 0, owner: p }); this.ev.push(['n', p.x | 0, p.y | 0, to.x | 0, to.y | 0, 1.1], ['j', p.id]);
+    } else if (p.cls === 'jugg') {
+      const at = nadeTarget(this.walls, p.x, p.y, p.x + Math.cos(p.ang) * 80, p.y + Math.sin(p.ang) * 80); collide(at, 24, this.walls);
+      this.turrets = this.turrets.filter(t => t.auto !== p.id); this.turrets.push({ x: Math.round(at.x), y: Math.round(at.y), hp: 650, max: 650, ang: p.ang, fix: 0, auto: p.id, ammo: AUTO_AMMO, cd: .6, h: 0, owner: p });
     } else if (p.cls === 'titan') this.strikes.push({ ...strikeTarget(p.x, p.y, i.qx, i.qy, this.walls), t: .4, n: 12, owner: p });
     else if (p.cls === 'spec') {
-      const to = this.throwTo(p, i.qx, i.qy);
-      this.nades.push({ ...to, t: .75, smoke: true, r: SMOKE, owner: p });
-      this.ev.push(['g', p.x | 0, p.y | 0, to.x | 0, to.y | 0, .75, 2]);
+      for (const k of [-1, 1]) this.drones.push({ x: p.x + Math.sin(p.ang) * 30 * k, y: p.y - Math.cos(p.ang) * 30 * k, h: 60, t: 20, a: k, cd: .4 + k * .2, hp: 90, owner: p, drone: 1 });
     } else if (p.cls === 'shooter') {
       // Впустую не тратим: рядом должен быть тот, кому это нужно
       const list = this.mates(p, AURA).filter(o => ammo ? o.slots.some(g => g.res < WEAPONS[g.w].res || g.mag < WEAPONS[g.w].mag) : o.hp < CLASSES[o.cls].hp);
       if (!list.length) return;
       if (ammo) for (const o of list) { o.slots = o.slots.map(g => this.gun(g.w)); o.rl = 0; this.ev.push(['u', o.id, 'ammo']); }
     }
-    p.vt = 0; p.ch = 0; p.ab = ammo ? 0 : CLASSES[p.cls].ab.t;
+    p.vt = .6; p.ch = 0; p.ab = ammo ? 0 : CLASSES[p.cls].ab.t;
     this.ev.push(['q', p.id], ['t', `${p.name}: ${p.cls === 'shooter' ? (ammo ? 'патроны отряду' : 'лечение отряда') : CLASSES[p.cls].ab.name.toLowerCase()}`]);
   }
   // F: встать за турель или сойти, удерживать для ремонта. true - боец за турелью, остальное управление не нужно
@@ -1097,6 +1129,7 @@ export class Room {
     }
     if (p.tur && edge) { p.tur = null; p.mul = 1; return false; }
     if (!p.tur && edge) {
+      const A = this.turrets.find(t => t.auto && dist(t, p) < 80); if (A) { if (p.it.ammo >= 2 && A.ammo < AUTO_AMMO) { p.it.ammo -= 2; A.ammo = AUTO_AMMO; this.ev.push(['u', p.id, 'ammo'], ['t', `${p.name} заряжает турель`]); } return false; }
       const t = this.turrets.find(t => t.hp > 0 && dist(t, p) < 65 && ![...this.players.values()].some(o => o.tur === t));
       if (t) { p.tur = t; p.rl = p.use = 0; p.cd = .2; }
     }
@@ -1180,6 +1213,7 @@ export class Room {
       if (p.it[k.k] >= d.max) return;
       p.it[k.k] = Math.min(d.max, p.it[k.k] + d.add);
     }
+    if (this.lab && this.phase === 'play' && this.rand() < .16) { this.addEnemy('hugger', k.x, k.y); this.ev.push(['c', -1, 11, k.x | 0, k.y | 0, p.id]); this.hurtPlayer(p, 3, null, k); }
     k.t = k.k === 'special' || k.k === 'nv' || k.k === 'vest' ? 60 : this.mode === 'pvp' ? 20 : 40;
     this.ev.push(['u', p.id, k.k]);
   }
@@ -1203,7 +1237,7 @@ export class Room {
     this.ev.push(['u', to.id, slot]);
   }
   fire(p, s, w, i, dt) {
-    const free = p.ab && (p.cls === 'gunner' || p.cls === 'jugg'); // «Шквал»: ни перезарядки, ни расхода
+    const free = p.ab && p.cls === 'gunner'; // «Шквал»: ни перезарядки, ни расхода
     if (free) p.rl = 0;
     if (p.rl > 0) {
       if ((p.rl -= dt) <= 0) { p.rl = 0; const n = Math.min(w.mag - s.mag, s.res); s.mag += n; s.res -= n; }
@@ -1221,12 +1255,10 @@ export class Room {
     for (let j = 0; j < n; j++) this.shoot(p.x, p.y, p.ang + (n > 1 ? (j / (n - 1) * 2 - 1) * w.spread + (this.rand() - .5) * .05 : (this.rand() - .5) * 2 * w.spread), w, s.w, p, j);
   }
   // Шеренга: копья летят рядом и параллельно, куда смотрит боец
+  // «Дух Воина»: раз в пять секунд копья летят в ближайших врагов вокруг
   volley(p) {
-    p.vt = 1 / WEAPONS.pike.rps;
-    for (let j = 0; j < RANK; j++) {
-      const o = (j - (RANK - 1) / 2) * GAP, x = p.x - Math.sin(p.ang) * o, y = p.y + Math.cos(p.ang) * o;
-      if (sees(this.walls, p.x, p.y, x, y)) this.shoot(x, y, p.ang, WEAPONS.pike, 'pike', p, Math.abs(o)); // за стеной места в шеренге нет
-    }
+    p.vt = 5; const l = this.enemies.filter(e => dist(e, p) < 800 && sees(this.walls, p.x, p.y, e.x, e.y)).sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 6), pt = p.in.pt;
+    for (let j = 0; j < 6; j++) { const e = l[j % (l.length || 1)], a = e ? Math.atan2(e.y - p.y, e.x - p.x) + (j >= l.length ? (this.rand() - .5) * .5 : 0) : p.ang + j * Math.PI / 3; p.in.pt = pt === null ? null : 0; this.shoot(p.x, p.y, a, WEAPONS.pike, 'pike', p, j); } p.in.pt = pt;
   }
   // Три залпа стрел; каждый долетает за .9 с и бьёт всех в круге
   stepRains(dt) {
@@ -1247,17 +1279,19 @@ export class Room {
     });
     this.rains.push(...fly);
   }
+  // Удар выбирается случайно: 0 сверху, 1 слева, 2 справа, 3 тычок
   swing(p, kind = CLASSES[p.cls].melee) {
-    const m = MELEE[kind], dmg = m.dmg * (CLASSES[p.cls].might || 1);
-    p.mcd = m.cd * (p.guard ? 1.6 : 1); p.mt = .2; // из-за щита бить медленнее
-    this.ev.push(['m', p.id, kind]);
+    const big = p.ab && p.cls === 'spartan', v = kind === 'spear' ? 3 : STRIKES[kind] ? STRIKES[kind][this.rand() * STRIKES[kind].length | 0] : 1 + (this.rand() * 2 | 0), base = MELEE[kind];
+    const m = { ...base, range: base.range * (big ? 1.4 : 1) * (v === 3 && kind !== 'spear' ? 1.25 : 1), arc: v === 3 ? Math.min(base.arc, .8) : v === 0 ? base.arc * .7 : base.arc }, dmg = base.dmg * (CLASSES[p.cls].might || 1) * (big ? WARRIOR : 1) * (v === 0 ? kind === 'toy' ? 2.2 : 1.25 : 1);
+    p.mcd = m.cd * (p.guard ? 1.6 : 1) * (big ? .68 : 1); p.mt = .2; // из-за щита бить медленнее
+    this.ev.push(['m', p.id, kind, v]);
     const hit = (o, r) => Math.hypot(o.x - p.x, o.y - p.y) < m.range + r &&
       angDiff(Math.atan2(o.y - p.y, o.x - p.x), p.ang) < m.arc / 2 + r / 60 && sees(this.walls, p.x, p.y, o.x, o.y) && Math.abs((o.h || 0) - p.h) < 130;
     if (this.lab) this.lab.opens.forEach((b, k) => { const x = p.x + Math.cos(p.ang) * 46, y = p.y + Math.sin(p.ang) * 46; if (b.kind !== 'door' && segRect(p.x, p.y, x, y, b) >= 0) this.hurtOp(k, 60); });
     for (const e of [...this.enemies]) if (hit(e, ENEMIES[e.type].r)) {
       this.ev.push(['h', 0, e.x | 0, e.y | 0, ENEMIES[e.type].red ? 1 : 2]);
-      const z = p.h + EYE_H + Math.tan(clamp(p.in.pt || 0, -1.2, 1.2)) * dist(e, p), k = (z - (e.h || 0)) / tallOf(e.type), neck = p.in.pt !== null && HUMAN.has(e.type) && k > .74 && k < 1.3;
-      this.hurtEnemy(e, dmg * (neck ? 1.8 : 1), p, Math.cos(p.ang) * (m.push || 90), Math.sin(p.ang) * (m.push || 90), neck ? kind === 'sword' || kind === 'slash' || kind === 'axe' || kind === 'machete' ? 2 : 1 : 0);
+      const z = p.h + EYE_H + Math.tan(clamp(p.in.pt || 0, -1.2, 1.2)) * dist(e, p), k = (z - (e.h || 0)) / tallOf(e.type), neck = v !== 3 && p.in.pt !== null && HUMAN.has(e.type) && k > .74 && k < 1.3;
+      this.hurtEnemy(e, dmg * (neck ? 1.8 : 1), p, Math.cos(p.ang) * (m.push || 90), Math.sin(p.ang) * (m.push || 90), kind === 'toy' ? v === 0 ? 4 : 0 : !BLADES.has(kind) ? neck ? 1 : 0 : v === 0 ? 3 : v === 3 ? 5 : neck ? 2 : 0);
     }
     for (const o of this.players.values()) if (this.hostile(p, o) && hit(o, PR)) {
       this.ev.push(['h', 0, o.x | 0, o.y | 0, 1]);
@@ -1330,11 +1364,11 @@ export class Room {
     const near = (o, r) => o !== direct && Math.hypot(o.x - x, o.y - y) < b.w.splash + r && sees(this.walls, x, y, o.x, o.y);
     for (const e of [...this.enemies]) if (near(e, ENEMIES[e.type].r)) {
       const a = Math.atan2(e.y - y, e.x - x);
-      this.hurtEnemy(e, b.w.dmg * .8, b.owner, Math.cos(a) * 160, Math.sin(a) * 160);
+      this.hurtEnemy(e, b.w.dmg * .8, b.owner, Math.cos(a) * 160, Math.sin(a) * 160, 6);
     }
     for (const o of this.players.values()) if (this.hostile(b.owner, o) && near(o, PR)) this.hurtPlayer(o, b.w.dmg * .5, b.owner, { x, y });
   }
-  // head: 1 выстрел в голову, 2 голову отсекли
+  // head, чем убит: 1 выстрел в голову, 2 голову отсекли, 3 разрублен пополам, 4 сплющен, 5 проткнут, 6 разорван взрывом
   hurtEnemy(e, dmg, by, kx, ky, head = 0) {
     if (e.hp <= 0) return;
     e.hp -= dmg; e.sleep = false;
@@ -1363,13 +1397,14 @@ export class Room {
       return;
     }
     if (p === this.core || p === this.cart) { p.hp = Math.max(0, p.hp - dmg); return; }
+    if (p.auto || p.drone) { p.hp -= dmg; if (p.auto && p.hp <= 0) this.ev.push(['h', 0, p.x | 0, p.y | 0, 3, 90], ['t', 'Турель Джаггернаута разбита']); return; }
     if (p.tur) { // удар принимает турель
       if ((p.tur.hp -= dmg) > 0) return;
       this.ev.push(['h', 0, p.x | 0, p.y | 0, 3, 90], ['t', 'Турель разбита, её можно починить: F']);
       p.tur.hp = 0; p.tur = null; p.mul = 1; p.inv = 1;
       return;
     }
-    dmg *= (CLASSES[p.cls].armor || 1) * (p.ab && p.cls === 'jugg' ? .3 : 1);
+    dmg *= (CLASSES[p.cls].armor || 1);
     if (p.guard && src && angDiff(Math.atan2(src.y - p.y, src.x - p.x), p.ang) < GUARD_ARC) { dmg *= GUARD; this.ev.push(['b', p.x | 0, p.y | 0, a100(p.ang)]); }
     const ar = Math.min(p.ar, dmg); p.ar -= ar; p.hp -= dmg - ar; // сначала броня
     this.ev.push(['o', p.id]);
@@ -1388,9 +1423,10 @@ export class Room {
     const alive = [...this.players.values()].filter(p => p.st === 0);
     if (!this.enemies.length || !alive.length) return;
     // Кто в дыму, того враги не видят; кто из врагов в дыму, тот слеп сам
-    const smoked = o => this.smokes.some(s => dist(s, o) < s.r), seen = alive.filter(p => !smoked(p));
+    const smoked = o => this.smokes.some(s => dist(s, o) < s.r), seen = alive.filter(p => !smoked(p) && !this.shielded(p)); // под куполом Фантома бойцов не видно
     const hubs = this.hubs(); seen.push(...hubs);
-    seen.push(...this.npcs.filter(n => n.lead && !smoked(n)));
+    seen.push(...this.npcs.filter(n => n.lead && !smoked(n))); const bait = [...this.turrets.filter(t => t.auto), ...this.drones]; seen.push(...bait);
+    if (this.alarm && (this.alarm.t -= dt) <= 0) this.alarm = null; if (this.alarm && !seen.length) seen.push(this.alarm);
     if ((this.flowT -= dt) <= 0 && seen.length) {
       // На большой карте три поля считаются по очереди, по одному за ход: сервер не должен замирать
       if (this.lab) { const k = this.turn = ((this.turn ?? -1) + 1) % 3; this.flowT = .13; (k ? k === 1 ? this.flowB : this.flowBig : this.flow).update(seen); if (!this.flowOk) { this.flowOk = 1; this.flowB.update(seen); this.flowBig.update(seen); } } else { this.flowT = .25; this.flow.update(seen); this.flowBig.update(seen); }
@@ -1401,6 +1437,7 @@ export class Room {
       const c = ENEMIES[e.type], big = c.big, walls = big ? low : this.walls;
       if (e.sleep) continue;
       if (S && this.moveFloors(e, dt)) continue;
+      if (c.reach) { this.feel(e, c, dt, alive, walls); continue; }
       if (!c.spd) { // гнездо или кокон
         if ((e.cd -= dt) > 0 || e.ice > 0 || this.enemies.length >= (14 + 6 * this.players.size) * this.lv.n || !alive.some(p => dist(p, e) < 1000)) continue;
         e.cd = c.cd;
@@ -1413,8 +1450,8 @@ export class Room {
         continue;
       }
       let p = seen[0], d = Infinity;
-      for (const o of seen) { const k = S && flr(o.x) !== flr(e.x) ? 900 + Math.hypot(flat(o.x) - flat(e.x), o.y - e.y) : Math.hypot(o.x - e.x, o.y - e.y); const q = c.quake ? k - (o.hp || 0) * .6 : k; if (q < d) { d = q; p = o; } }
-      if (c.quake) d = S && flr(p.x) !== flr(e.x) ? 900 + Math.hypot(flat(p.x) - flat(e.x), p.y - e.y) : Math.hypot(p.x - e.x, p.y - e.y);
+      for (const o of seen) { const k = S && flr(o.x) !== flr(e.x) ? 900 + Math.hypot(flat(o.x) - flat(e.x), o.y - e.y) : Math.hypot(o.x - e.x, o.y - e.y); const q = c.quake ? k - (o.hp || 0) * .6 : o.auto || o.drone ? k < 600 ? k - 450 : k : k; /* турель и дроны притягивают */ if (q < d) { d = q; p = o; } }
+      if (c.quake || p.auto || p.drone) d = S && flr(p.x) !== flr(e.x) ? 900 + Math.hypot(flat(p.x) - flat(e.x), p.y - e.y) : Math.hypot(p.x - e.x, p.y - e.y);
       const direct = Math.atan2(p.y - e.y, p.x - e.x);
       const clear = d < 1500 && !walls.some(b => segRect(e.x, e.y, p.x, p.y, b, c.r - 3) >= 0), flow = big ? this.flowBig : S && e.id % 2 ? this.flowB : this.flow;
       let a = clear ? direct : flow.dir(e.x, e.y), leap = false;
@@ -1430,14 +1467,14 @@ export class Room {
       if (e.type === 'skitter' && d > 120) a += Math.sin(e.ph) * .6;
       e.ang = clear ? direct : a;
       e.cd -= dt; e.rcd -= dt; e.halt -= dt; e.rush -= dt;
-      const canSpit = c.range && d < c.range && sees(this.walls, e.x, e.y, p.x, p.y), touch = d < c.r + (hubs.includes(p) ? 42 : PR) + (p.h > STEP_H ? 40 : 9); // до стоящего на мешках дотянутся снизу
+      const shoots = c.range && !(e.type === 'spider' && e.bite > 0), via = shoots && S && this.through(e, p), canSpit = shoots && (via || d < c.range && sees(this.walls, e.x, e.y, p.x, p.y)), touch = d < c.r + (hubs.includes(p) || p.auto ? 34 : PR) + (p.h > STEP_H ? 40 : 9); // до стоящего на мешках дотянутся снизу
       if (e.cd <= 0 && e.ice <= 0 && this.phase === 'play') {
         if (touch && c.boom) { this.enemies.splice(this.enemies.indexOf(e), 1); this.ev.push(['k', e.type, e.x | 0, e.y | 0]); this.blast(e.x, e.y, c.boom, c.dmg); continue; }
         if (touch) { e.rush = 0; e.cd = c.cd; this.hurtPlayer(p, c.dmg, null, e); this.ev.push(['h', 0, p.x | 0, p.y | 0, 1]); }
         else if (canSpit) {
-          e.cd = c.cd;
+          e.cd = e.type === 'spider' ? 1.6 : c.cd;
           const acid = { dmg: 14, spd: 380, life: 1.6 };
-          for (const k of c.fan || [0]) this.shoot(e.x, e.y, direct + k, c.fire ? { dmg: 11, spd: 430, life: 1.5 } : acid, c.fire ? 'fire' : 'acid', null, 0, p.in?.pt != null ? { z: c.fire ? 130 : tallOf(e.type) * .7, to: p.h + (p.cr ? 20 : 34), d } : null);
+          for (const k of c.fan || [0]) this.shoot(e.x, e.y, direct + k, c.fire ? { dmg: 11, spd: 430, life: 1.5 } : acid, c.fire ? 'fire' : 'acid', null, 0, p.in?.pt != null || p.auto || p.drone || via ? { z: (e.h || 0) + (c.fire ? 130 : tallOf(e.type) * .7), to: (p.h || 0) + (p.cr ? 20 : 34) + (via ? (flr(p.x) - flr(e.x)) * FH : 0), d: via || d } : null);
           if (c.fire) for (const [q, w] of [[0, 0], [1, -110], [1, 110]]) { const x = p.x + Math.cos(direct + 1.57) * w + Math.cos(direct) * q * 60, y = p.y + Math.sin(direct + 1.57) * w + Math.sin(direct) * q * 60; this.zones.push({ x, y, r: 125, dmg: 26, t: 1.15 }); this.ev.push(['z', x | 0, y | 0, 125, 1.15, 1]); } // земля горит: круги видно заранее
           this.brood(e, c);
         }
@@ -1449,8 +1486,10 @@ export class Room {
         }
       }
       const vent = S && !big && this.vents.find(v => segRect(e.x, e.y, e.x, e.y, v, c.r + 6) >= 0); if (vent && !vent.by) vent.by = e; e.crawl = vent && vent.by === e ? 1 : 0; // в лаз по одному и ползком
+      // Паук: издалека плюёт ядом, ближе шести метров пятится, вплотную прыгает и кусает
+      let back = 1; if (e.type === 'spider') { e.bite = Math.max(0, (e.bite || 0) - dt); if (!e.bite && clear && d < 105) { e.bite = 4; e.kx += Math.cos(direct) * 620; e.ky += Math.sin(direct) * 620; this.ev.push(['c', -1, 10, e.x | 0, e.y | 0]); } else if (!e.bite && clear && d < 240) { a = direct + Math.PI + Math.sin(e.ph * .4) * .5; back = -1; } }
       const dash = c.rush && e.rush > 0; if (dash) a = e.ra;
-      const v = touch || (canSpit && !big && d < c.range * .75) || e.ice > 0 || e.halt > 0 ? 0 : (dash ? c.rush : c.spd) * (1 - e.cold * .5) * (e.crawl ? .28 : 1);
+      const v = touch || (back > 0 && canSpit && !big && d < c.range * .75) || e.ice > 0 || e.halt > 0 ? 0 : (dash ? c.rush : c.spd) * (1 - e.cold * .5) * (e.crawl ? .28 : 1) * (this.alarm ? 1.25 : 1);
       e.x += (Math.cos(a) * v + e.kx) * dt; e.y += (Math.sin(a) * v + e.ky) * dt;
       e.kx *= .85; e.ky *= .85;
       for (const o of this.enemies) {
@@ -1469,6 +1508,19 @@ export class Room {
   quake(e) {
     const r = ENEMIES[e.type].quake; this.ev.push(['c', -1, 7, e.x | 0, e.y | 0]);
     for (const p of this.players.values()) if (p.st === 0 && dist(p, e) < r && (p.h || 0) < 60 && !p.inv) { p.kd = 1.6; p.rl = p.use = 0; if (p.carry) this.putDown(p); }
+  }
+  // Видно ли бойца на другом этаже сквозь дыру: вернёт дальность по земле или 0
+  through(e, p) {
+    if (flr(e.x) === flr(p.x)) return 0; const x0 = flat(e.x), x1 = flat(p.x), d = Math.hypot(x1 - x0, p.y - e.y), up = flr(p.x) > flr(e.x), z0 = tallOf(e.type) * .7, k = up ? (FH - z0) / (FH + 34 - z0) : z0 / (z0 + FH - 34); if (d > (ENEMIES[e.type].range || 0)) return 0;
+    const x = x0 + (x1 - x0) * k, y = e.y + (p.y - e.y) * k, f = flr(e.x) * L, g = flr(p.x) * L; return holeAt(x, y, -6) && sees(this.walls, e.x, e.y, x + f, y) && sees(this.walls, x + g, y, p.x, p.y) ? Math.max(30, d) : 0;
+  }
+  // Зомби-щупальца: бродит по комнатам и ощупывает всё вокруг
+  feel(e, c, dt, alive, walls) {
+    e.cd -= dt; e.ph += dt * 5; const p = alive.filter(o => flr(o.x) === flr(e.x) && dist(o, e) < c.reach && sees(this.walls, e.x, e.y, o.x, o.y)).sort((a, b) => dist(a, e) - dist(b, e))[0];
+    if (p) { if (!this.alarm) { this.alarm = { x: p.x, y: p.y, h: 0, t: 14 }; this.ev.push(['c', -1, 8, e.x | 0, e.y | 0], ['t', 'Щупальце вас коснулось: тревога!']); } this.alarm.x = p.x; this.alarm.y = p.y; e.ang = Math.atan2(p.y - e.y, p.x - e.x); if (dist(p, e) < c.r + PR + 12 && e.cd <= 0) { e.cd = c.cd; this.hurtPlayer(p, c.dmg, null, e); } }
+    else { if (!e.way || dist(e.way, e) < 60 || (e.lost = (e.lost || 0) + dt) > 14) { e.lost = 0; const q = this.spot(); e.way = flr(q.x) === flr(e.x) || !this.lab ? q : { x: q.x + (e.x >= L ? L : -L), y: q.y }; } const f = this.flowF ??= new Flow(Object.assign((this.lab ? this.lab.walls : this.walls).slice(), { W: this.W, H: this.H, siege: this.lab }), 18, false, false); if (e.wayAt !== e.way) { e.wayAt = e.way; f.update([e.way]); e.dd = f.d.slice(); } const d = f.d; f.d = e.dd; const a = f.dir(e.x, e.y); f.d = d; e.ang = a; }
+    const v = c.spd * (p ? 1.6 : 1); e.x += Math.cos(e.ang) * v * dt + e.kx * dt; e.y += Math.sin(e.ang) * v * dt + e.ky * dt; e.kx *= .85; e.ky *= .85; collide(e, c.r, walls);
+    if (this.lab && e.cd <= 0) for (let k = 0; k < this.ops.length; k++) { const o = this.ops[k], b = this.lab.opens[k]; if (o.s !== 1 && o.s !== 2 && Math.hypot(e.x - clamp(e.x, b.x, b.x + b.w), e.y - clamp(e.y, b.y, b.y + b.h)) < c.r + 14) { e.cd = c.cd; this.hurtOp(k, c.dmg * 3); break; } }
   }
   // Падение в дыру и лазание между этажами. true: на этом ходу враг занят
   moveFloors(e, dt) {
@@ -1500,7 +1552,7 @@ export class Room {
       e: this.enemies.map(e => [e.id, e.type, r(e.x), r(e.y), a(e.ang), a(e.hp / e.max), (e.burn > 0 ? 1 : 0) + (e.cold > .3 ? 2 : 0) + (e.ice > 0 ? 4 : 0) + (e.crawl ? 8 : 0) + (e.climb ? 16 : 0), ...(e.h ? [r(e.h)] : [])]),
       c: crates,
       // Предметы на карте: вид, место, прочность или готовность, угол или остаток времени, прочее
-      o: [...this.turrets.map(t => ['tur', t.x, t.y, a(t.hp / t.max), a(t.ang), a(t.fix)]), ...this.gens.map(g => ['gen', g.x, g.y, a(g.v)]), ...(this.core ? [['core', this.core.x, this.core.y, a(this.core.hp / this.core.max)]] : []),
+      o: [...this.turrets.map(t => ['tur', t.x, t.y, a(t.hp / t.max), a(t.ang), a(t.fix), ...(t.auto ? [a(t.ammo / AUTO_AMMO)] : [])]), ...this.drones.map(d => ['drone', r(d.x), r(d.y), r(d.h), a(d.a)]), ...this.pianos.filter(p => p.down).map(p => ['piano', r(p.x), r(p.y), a(p.t)]), ...this.gens.map(g => ['gen', g.x, g.y, a(g.v)]), ...(this.core ? [['core', this.core.x, this.core.y, a(this.core.hp / this.core.max)]] : []),
         ...this.levers.map(l => ['lever', l.x, l.y, a(l.v), a(this.pull)]), ...this.blocks.filter(b => b.v < 1).map(b => ['block', r(b.x), r(b.y), a(b.v)]), ...this.cells.filter(c => !c.by).map(c => [c.brace ? 'brace' : 'cell', r(c.x), r(c.y)]), ...(this.lab ? [['gen', GENERATOR.x, GENERATOR.y, 1]] : []),
         ...(this.lift ? [['lift', this.lift.x, this.lift.y]] : []), ...(this.ship ? [['ship', this.ship.x, this.ship.y, this.clock > 120 ? 0 : 1]] : []), ...(this.cart ? [['cart', r(this.cart.x), r(this.cart.y), a(this.progress()), a(this.cart.ang), a(this.cart.hp / this.cart.max)]] : []),
         ...(this.point ? [['zone', this.point.x, this.point.y, a(this.point.v), this.point.on ? 1 : 0]] : []), ...(this.box ? [['box', this.box.x, this.box.y, a(this.box.spin), Math.ceil(this.box.t)]] : []),

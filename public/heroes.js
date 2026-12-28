@@ -38,7 +38,8 @@ export class Hero {
     const c = (l1 * l1 + L * L - l2 * l2) / (2 * l1 * L), s = Math.sqrt(Math.max(0, 1 - c * c)); t3.copy(pole).addScaledVector(d, -pole.dot(d)).normalize(); const mid = this.wp[j].copy(A).addScaledVector(d, l1 * c).addScaledVector(t3, l1 * s), end = this.wp[k].copy(A).addScaledVector(d, L);
     r1.copy(this.J[j]).sub(this.J[i]).normalize(); this.wq[i].setFromUnitVectors(r1, t1.copy(mid).sub(A).normalize()); r1.copy(this.J[k]).sub(this.J[j]).normalize(); this.wq[j].setFromUnitVectors(r1, t1.copy(end).sub(mid).normalize());
   }
-  hit(kind, dur) { this.swing = { kind, t: 0, dur }; this.combo = (this.combo + 1) % 3; }
+  // v: 0 сверху, 1 слева, 2 справа, 3 тычок; без него удары чередуются
+  hit(kind, dur, v) { this.swing = { kind, t: 0, dur, v }; this.combo = v === undefined ? (this.combo + 1) % 3 : v < 3 ? v : 2; }
   // разовые действия: throw бросок, cast способность, pick подобрать
   do(k, dur = .6, thing) { this.act = { k, t: 0, dur, thing }; }
   flinch() { this.fl = 1; }
@@ -51,7 +52,7 @@ export class Hero {
     const sl = near_('sl', s.slide ? 1 : 0, 14), cr = near_('cr', s.slide ? .9 : s.crouch ? 1 : s.fix ? .85 : act?.k === 'pick' ? .55 * aw : 0, 12), spr = near_('spr', s.sprint && this.run > .3 ? 1 : 0, 9); this.fl = (this.fl || 0) * Math.exp(-dt * 9); if (this.was !== s.gun) { if (this.was) this.sw = 1; this.was = s.gun; } this.sw = (this.sw || 0) * Math.exp(-dt * 7);
     this.dx = mix(this.dx || 0, fwd, 1 - Math.exp(-dt * 12)); this.dz = mix(this.dz || 0, sid, 1 - Math.exp(-dt * 12));
     let twist = 0, lunge = 0, lean = 0; const blade = BLADE[s.gun], sw = this.swing; let k = 0; if (sw) { sw.t += dt / sw.dur; if (sw.t >= 1) this.swing = null; else k = sw.t; }
-    const thrust = sw && sw.kind === 'spear', over = sw && !thrust && (this.combo === 0 || sw.kind === 'axe'), back = sw && !thrust && !over && this.combo === 1, wind = k ? ease(clamp(k / .28, 0, 1)) : 0, go = k ? ease(clamp((k - .26) / .26, 0, 1)) : 0, rest = k ? ease(clamp((k - .66) / .34, 0, 1)) : 0;
+    const thrust = sw && (sw.kind === 'spear' || sw.v === 3 && sw.kind !== 'butt'), over = sw && !thrust && (this.combo === 0 || sw.kind === 'axe'), back = sw && !thrust && !over && this.combo === 1, wind = k ? ease(clamp(k / .28, 0, 1)) : 0, go = k ? ease(clamp((k - .26) / .26, 0, 1)) : 0, rest = k ? ease(clamp((k - .66) / .34, 0, 1)) : 0;
     if (sw) { twist = thrust ? mix(-.55 * wind, .55, go) : over ? mix(-.25 * wind, .25, go) : (back ? -1 : 1) * mix(-.75 * wind, .75, go); twist *= 1 - rest; lunge = go * (1 - rest) * (thrust ? .20 : .11); lean = go * (1 - rest) * (over ? .26 : .12) - wind * (1 - go) * .08; }
     // таз и туловище
     const breath = Math.sin(this.t * 1.7) * .006, bob = Math.abs(Math.cos(ph)) * .045 * run, hip = wp[0].copy(J[0]); hip.x += lunge + this.dx * .03 * run; hip.y += bob - .055 * run - .13 * this.land + .02 * this.air - lunge * .25; hip.z += Math.sin(ph) * .018 * run; hip.y -= .36 * cr + .03 * spr; hip.x -= .05 * cr + .05 * this.fl; twist += .30 * this.fl * (this.combo % 2 ? 1 : -1) + (act?.k === 'throw' ? mix(-.45, .45, ease(clamp((act.t - .25) / .25, 0, 1))) * aw : 0); const bent = -.62 * sl + .24 * cr + .20 * spr - (act?.k === 'cast' ? .16 * aw : 0) - .10 * this.fl;
@@ -84,6 +85,7 @@ export class Hero {
       const eye = t6.copy(s.fp.eye); this.ads = mix(this.ads || 0, s.aim ? 1 : 0, 1 - Math.exp(-dt * 14)); const near = blade || melee, b0 = near && !(sw && sw.kind === 'butt') ? (held === 'spear' ? [.02, 1.26, .34] : [.24, 1.10, .30]) : base, r = near ? (held === 'spear' ? [.10, -.24, .26] : [.46, -.34, .27]) : HOLD.has(s.gun) ? [.42, -.24, .02] : P.hip ? [.34, -.31, .21] : [.32, mix(-.20, -.130, this.ads), mix(.135, .0, this.ads)], pq = q3.setFromAxisAngle(Z1, pitch);
       if (HOLD.has(s.gun)) t4.set(...r); else t4.set(g0.x - b0[0] + r[0], g0.y - b0[1] + r[1], g0.z - b0[2] + r[2]); G.position.copy(t4.applyQuaternion(pq)).add(eye); G.quaternion.copy(pq).multiply(q0); wp[3].copy(eye).add(t4.set(-.10, -.26, .21).applyQuaternion(pq)); wp[6].copy(eye).add(t4.set(-.10, -.26, -.21).applyQuaternion(pq)); this.fpq = this.fpq || Q(); this.fpq.copy(pq); this.eye = this.eye || V(0, 0, 0); this.eye.copy(eye);
     } else { G.position.copy(g0).sub(J[1]).applyQuaternion(wq[1]).add(wp[1]); G.quaternion.copy(wq[1]).multiply(q2.setFromAxisAngle(Z1, pitch * .28 * (blade ? .3 : 1) + bent * (1 - spr))).multiply(q0); }
+    { const grow = sw && sw.kind === 'toy' && sw.v === 0 ? 1 + 1.9 * wind * (1 - rest) : 1; this.big = mix(this.big || 1, grow, 1 - Math.exp(-dt * 22)); G.scale.setScalar(this.big); } // молоток Шута вырастает в ударе сверху
     // правая кисть на рукояти
     const inGun = (x, y, z, o) => o.set(x, y, z).applyQuaternion(G.quaternion).add(G.position); const oneHand = blade || melee && sw.kind !== 'butt'; this.limb(3, 4, 5, inGun(-.030, oneHand ? -.045 : -.022, .055, t4), EL_R); wq[5].copy(G.quaternion);
     // левая: цевьё, магазин при перезарядке, щит или второй пистолет
@@ -101,7 +103,7 @@ export class Hero {
     // из осей модели в кости
     B[0].position.copy(wp[0]); for (let i = 0; i < 15; i++) { const p = PAR[i]; B[i].quaternion.copy(p < 0 ? wq[i] : q2.copy(wq[p]).invert().multiply(wq[i])); if (i === 1) B[1].position.copy(wp[1]).sub(wp[0]).applyQuaternion(q2.copy(wq[0]).invert()); if (i === 3 || i === 6) s.fp ? B[i].position.copy(wp[i]).sub(wp[1]).applyQuaternion(q2.copy(wq[1]).invert()) : B[i].position.copy(J[i]).sub(J[1]); }
     if (this.fpMat !== !!s.fp) { this.fpMat = !!s.fp; this.mesh.material = vmat(this.fpMat); this.mesh.castShadow = !this.fpMat; }
-     this.root.position.set(s.x * U, s.h * U, s.y * U); this.root.rotation.set(0, -s.ang, 0); if (s.down) { this.fall = mix(this.fall || 0, 1, 1 - Math.exp(-dt * 7)); } else this.fall = mix(this.fall || 0, 0, 1 - Math.exp(-dt * 9)); if (this.fall > .01) { this.root.rotateZ(1.45 * this.fall); this.root.position.y += .22 * this.fall; }
+     this.root.position.set(s.x * U, s.h * U, s.y * U); this.root.rotation.set(0, -s.ang, 0); if (s.down) { this.fall = mix(this.fall || 0, s.sit ? -.52 : 1, 1 - Math.exp(-dt * 7)); } else this.fall = mix(this.fall || 0, 0, 1 - Math.exp(-dt * 9)); if (Math.abs(this.fall) > .01) { this.root.rotateZ(1.45 * this.fall); this.root.position.y += this.fall > 0 ? .22 * this.fall : .55 * this.fall; }
     this.root.updateMatrixWorld(true); this.mesh.visible = true;
   }
   muzzle(o) { const m = (POINT[this.lastGun] || POINT.ak).muzzle; return this.ready ? this.gun.localToWorld(o.set(...m)) : null; }
