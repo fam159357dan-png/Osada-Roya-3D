@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { Host } from './host.js';
-import { Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, movePlayer, groundAt, LOW_H, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
-// node test.js - всё сразу; node test.js rules (или logic и maps [карта]) | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
+import { SIEGE, L, FH, HOLES, holeAt, CLIMBS, LIFT, SPAWNS, BRACES, LAMPS } from './public/siege.js';
+import { floorOf, zoneOf, Room, MODES, LEVELS, ZONE, MELEE, MAPS, ENEMIES, WEAPONS, CLASSES, ITEMS, W, H, nadeTarget, movePlayer, groundAt, LOW_H, segRect, Flow, SECTORS, SMOKE, inside } from './public/sim.js';
+// node test.js - всё сразу; node test.js rules (или siege, logic и maps [карта]) | new | 1 | 4 | 6 | sector | power | defend | nests - одна часть, чтобы запускать параллельно
 const part = process.argv[2], DT = 1 / 30, run = (r, s) => { for (let i = 0; i < s * 30; i++) { r.step(DT); r.ev = []; } };
+const flrOf = x => x >= L ? 1 : 0, dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const a100 = v => Math.round(v * 100) / 100, idle = { mx: 0, my: 0, ang: 0 };
 
 if (!part || part === 'rules' || part === 'maps') for (const map of Object.keys(MAPS).filter(m => !process.argv[3] || m === process.argv[3])) { // ящики всегда на свободном месте, вся карта проходима
@@ -14,6 +16,44 @@ if (!part || part === 'rules' || part === 'maps') for (const map of Object.keys(
   }
   r.flow.update([map === 'base' ? { x: 180, y: 180 } : { x: W / 2, y: H / 2 - 100 }]);
   r.flow.d.forEach((d, i) => assert(r.flow.blocked[i] || d < Infinity, `замкнутое место на карте ${map}, клетка ${i}`));
+}
+if (!part || part === 'rules' || part === 'siege') { // лаборатория на два этажа
+  const mk = (cls = 'spec') => { const r = new Room('pve', 'siege'); r.join(1, 'Б', cls); r.phase = 'play'; r.crates = []; r.box = null; r.queue = []; const p = r.players.get(1); p.inv = 0; return [r, p]; };
+  const put = (p, x, y, h = 0) => Object.assign(p, { x, y, lx: x, ly: y, h, path: [] }), sec = (r, n, f) => { for (let i = 0; i < n * 30; i++) { r.step(DT); r.ev = []; if (f?.()) return i / 30; } return n; };
+  { // из каждой точки роя и с каждого места внутри есть дорога к бойцу на обоих этажах
+    const [r, p] = mk(); for (const at of [[2600, 1800], [2600 + L, 2500], [760, 780], [4440 + L, 2840]]) { put(p, ...at); r.flow.update([p]); r.flowB.update([p]); r.flowBig.update([p]); for (const [x, y] of SPAWNS) for (const f of ['flow', 'flowB', ...(flrOf(x) === flrOf(at[0]) ? ['flowBig'] : [])]) assert(r[f].d[(y / 40 | 0) * r[f].w + (x / 40 | 0)] < 1e9, `нет дороги ${f} от ${x},${y} к ${at}`); }
+    r.flow.update([p]); let bad = 0; for (let i = 0; i < r.flow.d.length; i++) { const x = (i % r.flow.w + .5) * 40, y = ((i / r.flow.w | 0) + .5) * 40; if (!r.flow.blocked[i] && r.flow.d[i] === 1e9) bad++; } assert(bad < 12, 'замкнутых клеток ' + bad);
+    for (const c of r.cells) assert(!r.walls.some(b => segRect(c.x, c.y, c.x, c.y, b, 18) >= 0), `ящик в стене ${c.x},${c.y}`);
+  }
+  { // паркур: по ступеням 45, 90, 135, 175 на второй этаж; с края дыры падает обратно
+    const [r] = mk(), w = r.walls; for (const [z, a] of [[45, 0], [90, 45], [135, 90], [175, 135]]) assert(a + 43 + 14 >= z, 'ступень высока');
+    const q = { x: 1565, y: 2920, h: 175 }; assert.equal(groundAt(w, q.x, q.y, 175), 175); q.h = 210; assert.equal(floorOf(q, w), 1); assert(q.x > L && q.h === 10); q.x = 1690 + L; assert.equal(groundAt(w, q.x, q.y, q.h), 0, 'пол второго этажа');
+    assert.equal(groundAt(w, 2600 + L, 1800, 0), -FH, 'в дыре видно первый этаж'); const f = { x: 2600 + L, y: 1800, h: -1 }; assert.equal(floorOf(f, w), -1); assert(f.x === 2600 && f.h === FH - 1);
+    const u = { x: 1600, y: 2700, h: 150 }; movePlayer(u, 0, -1, 'spec', 1, w, .2); assert(u.y >= 2680, 'под перекрытие не войти'); }
+  { // щель: стоя не пройти, приседом и скольжением можно; скольжение быстрее бега и с паузой
+    const [r] = mk(), v = r.vents.find(b => b.w === 40 && b.h === 120 && b.x < 1300), go = low => { const q = { x: v.x - 40, y: v.y + 60, h: 0 }; for (let i = 0; i < 40; i++) movePlayer(q, 1, 0, 'spec', 1, r.walls, DT, low); return q.x > v.x + 60; }; assert(!go(false)); assert(go(true));
+    const [r2, p] = mk(); put(p, 2600, 1800); r2.input(1, { mx: 1, my: 0, ang: 0, sl: 1 }); r2.step(DT); assert(p.slide > 0 && p.mul > 2 && p.cr); r2.input(1, { mx: 1, my: 0, ang: 0, sl: 1 }); sec(r2, 1); r2.input(1, { mx: 1, my: 0, ang: 0, sl: 1 }); r2.step(DT); assert(!p.slide, 'пауза между скольжениями'); assert(p.stam > 4.9, 'выносливость цела'); }
+  { // лифт по кнопке
+    const [r, p] = mk(); put(p, 2600, 480); r.input(1, { mx: 0, my: 0, ang: 0, u: 1 }); r.step(DT); assert.equal(r.el.to, FH); r.input(1, { mx: 0, my: 0, ang: 0 }); sec(r, 3); assert.equal(r.el.z, FH); assert.equal(groundAt(r.walls, 2600, 480, FH - 5, r.el.z), FH); }
+  { // дверь: открыть, закрыть, подпереть ящиком; ящик тащат медленнее и без стрельбы
+    const [r, p] = mk(), k = SIEGE.opens.findIndex(o => o.kind === 'door' && !o.gate && o.f === 0), b = SIEGE.opens[k]; put(p, b.x + b.w / 2 + (b.w < b.h ? 50 : 0), b.y + b.h / 2 + (b.w < b.h ? 0 : 50)); const F = () => { r.input(1, { mx: 0, my: 0, ang: 0, u: 1, f: 1 }); r.step(DT); r.input(1, { mx: 0, my: 0, ang: 0, f: 1 }); r.step(DT); };
+    F(); assert.equal(r.ops[k].s, 1); F(); assert.equal(r.ops[k].s, 0); const c = r.cells[0]; Object.assign(c, { x: p.x, y: p.y }); p.carry = c; c.by = p; const m = p.slots[0].mag; r.step(DT); assert(p.mul < .9 && p.mul > .6); assert.equal(p.slots[0].mag, m, 'с ящиком не стреляет'); F(); assert.equal(r.ops[k].s, 3); assert.equal(p.carry, null); assert.equal(r.cells.length, BRACES.length - 1);
+    const at = (r.flow.cost.reduce((a, v) => a + (v === 12 ? 1 : 0), 0)), far = r.flowB.cost.reduce((a, v) => a + (v === 150 ? 1 : 0), 0); assert(at > 0 && far === at, 'половине роя подпёртая дверь дорогая'); r.hurtOp(k, 9999); assert.equal(r.ops[k].s, 0, 'сначала ломают подпорку'); r.hurtOp(k, 9999); assert.equal(r.ops[k].s, 2); }
+  { // рой прорывается внутрь; стекло бьётся пулей; подпёртая дверь держится дольше
+    const [r, p] = mk('jugg'); put(p, 760, 780); p.hp = 1e9; for (let i = 0; i < 12; i++) r.addEnemy(i % 3 ? 'walker' : 'runner', 150, 760 + i); const t = sec(r, 60, () => r.enemies.some(e => dist2(e, p) < 60)); assert(t < 60, 'рой не дошёл'); assert(r.ops.some(o => o.s === 2), 'никто ничего не сломал');
+    const [g, q] = mk(), k = SIEGE.opens.findIndex(o => o.kind === 'glass' && o.f === 0 && o.w > o.h && o.y > 1000 && o.y < 1300), b = SIEGE.opens[k]; put(q, b.x + b.w / 2, b.y + 120); g.addEnemy('walker', b.x + b.w / 2, b.y - 90); const hp = g.enemies[0].hp; g.input(1, { mx: 0, my: 0, ang: -Math.PI / 2, pt: 0, f: 1 }); sec(g, .4); assert.equal(g.ops[k].s, 2); assert(!g.enemies.length || g.enemies[0].hp < hp, 'пуля не прошла сквозь стекло'); }
+  { // ходячий прыгает в дыру всегда и теряет здоровье, раненый бегун ищет спуск
+    const [r, p] = mk(); put(p, 2600, 1800); p.hp = 1e9; r.addEnemy('walker', 2060 + L, 1800); const e = r.enemies[0]; assert(sec(r, 12, () => e.x < L && !e.h) < 12, 'не спрыгнул'); assert(e.hp < e.max * .75 && e.hp > 0); r.enemies = []; r.addEnemy('runner', 2060 + L, 1800); const u = r.enemies[0]; u.hp = u.max * .6; let fell = false; const s = sec(r, 60, () => { if (u.h > 150 && !u.climb && u.x < L) fell = true; return u.x < L && !u.h; }); assert(!fell && s < 60, 'раненый бегун ' + (fell ? 'прыгнул' : 'не спустился')); }
+  { // в лаз по одному и ползком; пули летят в дыру; голова, тело, ноги
+    const [r, p] = mk(), v = r.vents.find(b => b.w === 40 && b.h === 120 && b.x < 1300); put(p, v.x + 200, v.y + 60); p.hp = 1e9; for (let i = 0; i < 4; i++) r.addEnemy('walker', v.x - 60 - i * 34, v.y + 60); let most = 0; sec(r, 6, () => { most = Math.max(most, r.enemies.filter(e => segRect(e.x, e.y, e.x, e.y, v) >= 0).length); }); assert(most === 1, 'в лазе врагов ' + most);
+    const [g, q] = mk(); put(q, 2600 + L + 460, 1800); g.addEnemy('walker', 2600, 1800); const w = g.enemies[0]; w.sleep = true; const hp = w.hp, pt = Math.atan2(40 - (FH + 55), 460); g.input(1, { mx: 0, my: 0, ang: Math.PI, pt, f: 1 }); sec(g, .8); assert(w.hp < hp, 'сверху в дыру не попасть');
+    assert.equal(zoneOf({ type: 'walker', x: 0, y: 0 }, 0, 0, 66, 1, 0), 1.8); assert.equal(zoneOf({ type: 'walker', x: 0, y: 0 }, 0, 0, 45, 1, 0), 1); assert.equal(zoneOf({ type: 'walker', x: 0, y: 0 }, 0, 0, 15, 1, 0), .7); assert.equal(zoneOf({ type: 'spider', x: 0, y: 0 }, 0, 0, 30, 1, 0), 1); }
+  { // после начала боя правила двух этажей не выключаются, а боец проходит весь путь как в браузере: по завалу наверх, прыжок в дыру
+    const r = new Room('pve', 'siege'); r.join(1, 'А', 'spartan'); r.start(); assert(r.lab && r.ops && r.open.length === SIEGE.opens.length); const p = r.players.get(1); put(p, 2850, 1900); const pos = { x: 2850, y: 1900, h: 0, vh: 0 }; let fc = p.fc, sent = 0, fix = 0, up = false;
+    const walk = (x, y, jump, max = 4) => { for (let t = 0; t < max * 60; t++) { const X = pos.x >= L ? pos.x - L : pos.x, d = Math.hypot(x - X, y - pos.y); if (d < 20 && !pos.air) return true; if (jump && !pos.air) { pos.vh = 232; pos.air = true; } movePlayer(pos, d > 4 ? (x - X) / d : 0, d > 4 ? (y - pos.y) / d : 0, 'spartan', 1, r.walls, 1 / 60); const g = groundAt(r.walls, pos.x, pos.y, pos.h, 0); pos.vh -= 620 / 60; pos.h += pos.vh / 60; if (pos.h <= g) { pos.h = g; pos.vh = 0; pos.air = false; } else pos.air = true; floorOf(pos, r.walls); if (t % 2) { r.enemies = []; r.queue = []; r.phase = 'play'; r.step(DT); r.ev = []; } if (++sent % 3 === 0) r.input(1, { x: pos.x, y: pos.y, h: Math.round(pos.h), mx: 0, my: 0, ang: 0, fc }); if (p.fc !== fc) { fc = p.fc; fix++; Object.assign(pos, { x: p.x, y: p.y, h: p.h, vh: 0 }); } if (pos.x >= L) up = true; } return false; };
+    for (const q of [[2943, 1925], [2875, 2040], [2769, 2125], [2644, 2162], [2660, 2380]]) assert(walk(...q, true), 'не залез к ' + q); assert(pos.x >= L && p.x >= L && Math.abs(p.h) < 60, 'не на втором этаже'); walk(2600, 2100, false, 3); sec(r, .5); assert(pos.x < L && p.x < L, 'не упал в дыру'); assert(fix < 2, 'сервер дёргал бойца раз: ' + fix); }
+  { // скорость: 90 врагов на карте
+    const [r, p] = mk(); p.hp = 1e9; for (let i = 0; i < 90; i++) { const s = SPAWNS[i % SPAWNS.length]; r.addEnemy(i % 9 ? 'walker' : 'tank', s[0] + i % 7 * 5, s[1] + i % 5 * 5); } const t = performance.now(); sec(r, 3); const ms = (performance.now() - t) / 90; console.log('ход правил при 90 врагах, мс:', ms.toFixed(2)); assert(ms < 25); }
 }
 if (!part || part === 'rules' || part === 'logic') {
 { // места и команды

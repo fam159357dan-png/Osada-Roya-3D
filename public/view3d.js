@@ -3,6 +3,10 @@ import * as T from 'three';
 import { W, H, WEAPONS, ENEMIES, MAPS, SECTORS, DOME, SMOKE, PUFF, AURA, STRIKE, RAIN, segRect } from './sim.js';
 import { makeSurfaces } from './surfaces.js';
 import { makeFx } from './fx.js';
+import { L as LX, FH, FW, FD, flat, flr, holeAt } from './siege.js';
+import { buildSiege, lightHook, lightU } from './siege3d.js';
+// Второй этаж в правилах сдвинут по x на LX, на экране он стоит над первым
+const PX = x => flat(x) / 40, PY = x => x >= LX ? FH / 40 : 0; let siege = null;
 const U = 1 / 40, TAU = Math.PI * 2, V = (x, y, z) => new T.Vector3(x, y, z);
 export let R, scene, cam; let sun, hemi, sky, level, floor, fogDay = new T.Color('#c9a58c'), fogNight = new T.Color('#0a0f18');
 const glow = { value: 1 }, time = { value: 0 };
@@ -39,7 +43,7 @@ function skin(kind, h) {
           `float r=smoothstep(.16,.5,abs(p.z)); float leg=floor(p.x*4.+.5); float q=ph*1.6+leg*2.1+(p.z<0.?1.57:0.); p.x+=sin(q)*.13*run*r; p.y+=max(0.,cos(q))*.12*run*r+sin(uT*3.+ph)*.012; p.x+=kick*.12*step(.2,p.x);`,
           `float w=smoothstep(uH*.34,uH*.12,p.y)*step(.25,abs(p.z)); float s=(p.x>-.6?1.:-1.)*(p.z<0.?1.:-1.); p.x+=sin(ph)*s*.34*run*w; p.y+=max(0.,cos(ph)*s)*.2*run*w; float t=smoothstep(-1.6,-5.,p.x); p.z+=sin(uT*1.3+p.x*.7)*.7*t; float nk=smoothstep(1.7,3.2,p.y); p.z+=sin(uT*.8)*.12*nk; p.y+=sin(uT*1.6)*.03*smoothstep(1.,1.8,p.y); p.x+=kick*.35*nk;`,
           `float w=smoothstep(.10,.5,abs(p.z)); p.y+=sin(uT*13.+ph)*w*.42*abs(p.z)*1.6; p.y+=sin(uT*2.+ph)*.05; p.x+=kick*.1;`][kind]}
-        if(dead>0.){ p.xy=rot(1.5*dead)*p.xy; p.y+=.22*dead; } return p; }`)
+        if(dead>0.){ p.xy=rot(1.5*dead)*p.xy; p.y+=.22*dead; } if(dead<0.){ p.xy=rot(1.45*dead)*p.xy; p.x-=uH*.45; p.y+=.24; } return p; }`)
       .replace('#include <begin_vertex>', 'vec3 transformed=move(position); vMr=mr.xy; vGlow=color.a; vTint=aTint;')
       .replace('#include <color_vertex>', '#ifdef USE_COLOR_ALPHA\n vColor=vec4(color.rgb,1.);\n#else\n vColor=color.rgb;\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vMr; varying float vGlow; varying vec3 vTint;')
@@ -47,15 +51,16 @@ function skin(kind, h) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vMr.y,.12,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vMr.x*.75;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vGlow*2.4;');
   };
+  const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); lightHook(s); };
   m.customProgramCacheKey = () => 'skin' + kind; return m;
 }
 // Краска вершин для бойцов, оружия и предметов: цвет, металл, шероховатость и свечение из Blender
 // arms: вид из глаз, рисуются только руки (кости 3-8)
 const vms = {}; export const vmat = (arms = false) => vms[arms] ??= (() => { const m = std({ vertexColors: true, roughness: .7 }); m.onBeforeCompile = s => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 mr;varying vec2 vMr;varying float vGlow;' + (arms ? 'varying float vArm;' : '')).replace('#include <begin_vertex>', '#include <begin_vertex>\nvMr=mr.xy;vGlow=color.a;' + (arms ? 'vArm=dot(skinWeight,step(vec4(3.),skinIndex)*step(skinIndex,vec4(8.)));' : '')).replace('#include <color_vertex>', '#ifdef USE_COLOR_ALPHA\n vColor=vec4(color.rgb,1.);\n#else\n vColor=color.rgb;\n#endif');
-  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vMr;varying float vGlow;' + (arms ? 'varying float vArm;' : '')).replace('#include <color_fragment>', (arms ? 'if(vArm<.86)discard;' : '') + 'vec3 vc=vColor.rgb; vc=mix(vc/12.92,pow((vc+.055)/1.055,vec3(2.4)),step(.04045,vc)); diffuseColor.rgb=vc;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vMr.y,.12,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vMr.x*.75;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vGlow*2.4;'); }; m.customProgramCacheKey = () => 'vmat' + arms; return m; })();
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vMr;varying float vGlow;' + (arms ? 'varying float vArm;' : '')).replace('#include <color_fragment>', (arms ? 'if(vArm<.86)discard;' : '') + 'vec3 vc=vColor.rgb; vc=mix(vc/12.92,pow((vc+.055)/1.055,vec3(2.4)),step(.04045,vc)); diffuseColor.rgb=vc;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(vMr.y,.12,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vMr.x*.75;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vGlow*2.4;'); }; const base = m.onBeforeCompile; m.onBeforeCompile = s => { base(s); lightHook(s); }; m.customProgramCacheKey = () => 'vmat' + arms; return m; })();
 // Предмет на карте: модель, если она есть, иначе простая коробка
-const missing = new Set(); export function item(name, x, h, y, rot = 0, s = 1, tilt = 0) { if (missing.has(name)) return null; const o = thing('m_' + name, () => { const g = new T.Group(); model(name).then(q => { const m = new T.Mesh(q, vmat()); m.castShadow = m.receiveShadow = true; g.add(m); }).catch(() => missing.add(name)); return g; }); o.position.set(x * U, h, y * U); o.rotation.set(tilt, -rot, 0, 'YXZ'); o.scale.setScalar(s); return o; }
+const missing = new Set(); export function item(name, x, h, y, rot = 0, s = 1, tilt = 0) { if (missing.has(name)) return null; const o = thing('m_' + name, () => { const g = new T.Group(); model(name).then(q => { const m = new T.Mesh(q, vmat()); m.castShadow = m.receiveShadow = true; g.add(m); }).catch(() => missing.add(name)); return g; }); o.position.set(PX(x), h + PY(x), y * U); o.rotation.set(tilt, -rot, 0, 'YXZ'); o.scale.setScalar(s); return o; }
 // Толпа одного вида рисуется одним вызовом
 const crowds = {}, M4 = new T.Matrix4(), Q = new T.Quaternion(), UP = V(0, 1, 0), P3 = V(), S3 = V();
 function crowd(name, kind, max) {
@@ -65,7 +70,7 @@ function crowd(name, kind, max) {
 }
 function put(name, kind, max, x, y, ang, s, ph, run, kick, dead, tint, lift = 0) {
   const c = crowd(name, kind, max); if (!c.mesh || c.n >= max) return; const i = c.n++;
-  M4.compose(P3.set(x * U, lift, y * U), Q.setFromAxisAngle(UP, -ang), S3.set(s, s, s)); c.mesh.setMatrixAt(i, M4); c.anim.setXYZW(i, ph, run, kick, dead); c.tint.setXYZ(i, tint[0], tint[1], tint[2]);
+  M4.compose(P3.set(PX(x), lift + PY(x), y * U), Q.setFromAxisAngle(UP, -ang), S3.set(s, s, s)); c.mesh.setMatrixAt(i, M4); c.anim.setXYZW(i, ph, run, kick, dead); c.tint.setXYZ(i, tint[0], tint[1], tint[2]);
 }
 
 /* ---------- карта ---------- */
@@ -107,13 +112,13 @@ const doorMat = () => { const c = document.createElement('canvas'); c.width = c.
 
 /* ---------- частицы, взрывы, следы, снаряды: fx.js ---------- */
 let fx; export { K } from './fx.js'; export let spark, puff, boom, muzzle, shell, impact, mark;
-function particles() { fx = makeFx(T, scene, U); ({ spark, puff, boom, muzzle, shell, impact, mark } = fx); tr.geometry = fx.traceG; tr.material = fx.traceM; tr.renderOrder = 4; }
+function particles() { fx = makeFx(T, scene, U, PX, PY, (X, Z) => siege && !holeAt(X / U, Z / U) ? FH * U : 0); ({ spark, puff, boom, muzzle, shell, impact, mark } = fx); tr.geometry = fx.traceG; tr.material = fx.traceM; tr.renderOrder = 4; }
 // Снаряд носом по скорости: arrow, grenade, slug, missile рисует fx.js, остальное берём из models. Стрел много, они рисуются одним вызовом
 let arrows, an = 0; const nose = V(), head = V(1, 0, 0), roll = new T.Quaternion();
 export function fly(name, x, h, y, vx, vh, vy, s = 1, spin = 0) {
   Q.setFromUnitVectors(head, nose.set(vx * U, vh, vy * U).normalize()); if (spin) Q.multiply(roll.setFromAxisAngle(head, spin));
-  if (name === 'arrow') { arrows ??= (() => { const m = new T.InstancedMesh(fx.shotG('arrow'), vmat(), 200); m.frustumCulled = false; scene.add(m); return m; })(); if (an < 200) arrows.setMatrixAt(an++, M4.compose(P3.set(x * U, h, y * U), Q, S3.setScalar(s))); return; }
-  const o = thing('f_' + name, () => { const g = new T.Group(); if (name === 'rocketfw' || name === 'w_spear') model(name).then(q => g.add(new T.Mesh(q, vmat()))).catch(() => {}); else g.add(new T.Mesh(fx.shotG(name), vmat())); return g; }); o.position.set(x * U, h, y * U); o.quaternion.copy(Q); o.scale.setScalar(s);
+  if (name === 'arrow') { arrows ??= (() => { const m = new T.InstancedMesh(fx.shotG('arrow'), vmat(), 200); m.frustumCulled = false; scene.add(m); return m; })(); if (an < 200) arrows.setMatrixAt(an++, M4.compose(P3.set(PX(x), h + PY(x), y * U), Q, S3.setScalar(s))); return; }
+  const o = thing('f_' + name, () => { const g = new T.Group(); if (name === 'rocketfw' || name === 'w_spear') model(name).then(q => g.add(new T.Mesh(q, vmat()))).catch(() => {}); else g.add(new T.Mesh(fx.shotG(name), vmat())); return g; }); o.position.set(PX(x), h + PY(x), y * U); o.quaternion.copy(Q); o.scale.setScalar(s);
 }
 
 /* ---------- запуск ---------- */
@@ -132,59 +137,68 @@ const lamps = []; let torch, things; const pool = {};
 function thing(kind, make) { const p = pool[kind] ??= { n: 0, a: [] }; if (!p.a[p.n]) { const o = make(); p.a.push(o); things.add(o); } const o = p.a[p.n++]; o.visible = true; return o; }
 const basic = (c, o = 1) => new T.MeshBasicMaterial({ color: c, transparent: o < 1, opacity: o, depthWrite: o >= 1, side: T.DoubleSide, fog: false });
 const ringG = new T.RingGeometry(.93, 1, 48).rotateX(-Math.PI / 2), discG = new T.CircleGeometry(1, 40).rotateX(-Math.PI / 2);
-export function circle(x, y, r, col, fill = 0) { const o = thing('ring', () => new T.Mesh(ringG, basic(col, .9))); o.material.color.set(col); o.position.set(x * U, .05, y * U); o.scale.setScalar(r * U); if (fill) { const d = thing('disc', () => new T.Mesh(discG, basic(col, .2))); d.material.color.set(col); d.material.opacity = fill; d.position.set(x * U, .04, y * U); d.scale.setScalar(r * U); } }
+export function circle(x, y, r, col, fill = 0) { const o = thing('ring', () => new T.Mesh(ringG, basic(col, .9))); o.material.color.set(col); o.position.set(PX(x), .05 + PY(x), y * U); o.scale.setScalar(r * U); if (fill) { const d = thing('disc', () => new T.Mesh(discG, basic(col, .2))); d.material.color.set(col); d.material.opacity = fill; d.position.set(PX(x), .04 + PY(x), y * U); d.scale.setScalar(r * U); } }
 const boxG = new T.BoxGeometry(1, 1, 1), ballG = new T.SphereGeometry(1, 20, 14), BC = { gun: '#6b747d', drop: '#6b747d', ammo: '#2f8a3d', med: '#f0c22e', syr: '#12939b', nade: '#a34a22', smoke: '#8b949c', arrows: '#8e2a1c', helm: '#4c6078', vest: '#2f4f7d', nv: '#1f3d2a', defib: '#1f66d0', special: '#7a2f8a', miracle: '#ffd23c' };
-export function solid(kind, x, h, y, sx, sy, sz, col, em = 0, rot = 0, ball = false) { const o = thing(kind, () => { const m = new T.Mesh(ball ? ballG : boxG, std({ roughness: .5, metalness: .3 })); m.castShadow = true; return m; }); o.material.color.set(col); o.material.emissive.set(col); o.material.emissiveIntensity = em; o.position.set(x * U, h, y * U); o.scale.set(sx, sy, sz); o.rotation.y = -rot; return o; }
+export function solid(kind, x, h, y, sx, sy, sz, col, em = 0, rot = 0, ball = false) { const o = thing(kind, () => { const m = new T.Mesh(ball ? ballG : boxG, std({ roughness: .5, metalness: .3 })); m.castShadow = true; return m; }); o.material.color.set(col); o.material.emissive.set(col); o.material.emissiveIntensity = em; o.position.set(PX(x), h + PY(x), y * U); o.scale.set(sx, sy, sz); o.rotation.y = -rot; return o; }
 
 /* ---------- бойцы и враги ---------- */
 export const BODY = { titan: 'titan', phantom: 'phantom', spec: 'spec', shooter: 'shooter', gunner: 'gunner', spartan: 'spartan', jugg: 'jugg', jester: 'jester' };
-const ONE = [1, 1, 1], FOE = { walker: ['zombie', 0, 1, [1, 1, 1]], runner: ['zombie', 0, .94, [1.25, .85, .75]], armored: ['zombie', 0, 1.06, [.62, .72, .85]], spewer: ['zombie', 0, 1.1, [.9, 1.35, .5]], boomer: ['zombie', 0, 1.16, [1.7, .8, .4]], tank: ['zombie', 0, 1.75, [.85, .65, .55]], butcher: ['zombie', 0, 1.95, [1.5, .75, .7]], colossus: ['zombie', 0, 2.5, [.6, .7, .78]], plague: ['zombie', 0, 2.1, [.75, 1.2, .55]],
+const ONE = [1, 1, 1], FOE = { walker: ['zombie', 0, 1, [1, 1, 1]], runner: ['zombie', 0, .94, [1.25, .85, .75]], armored: ['zombie', 0, 1.06, [.62, .72, .85]], spewer: ['zombie', 0, 1.1, [.9, 1.35, .5]], boomer: ['zombie', 0, 1.16, [1.7, .8, .4]], tank: ['zombie', 0, 1.75, [.85, .65, .55]], brute: ['zombie', 0, 1.6, [.55, .8, .5]], butcher: ['zombie', 0, 1.95, [1.5, .75, .7]], colossus: ['zombie', 0, 2.5, [.6, .7, .78]], plague: ['zombie', 0, 2.1, [.75, 1.2, .55]],
   spitter: ['bug', 1, .85, ONE], skitter: ['bug', 1, .62, [1.7, .7, .45]], queen: ['bug', 1, 2.1, [1.3, .55, 1.6]], dragon: ['dragon', 2, 1.25, [.8, .8, .85]], drakling: ['drakling', 3, 1.25, ONE], summoner: ['summoner', 0, .88, ONE], knight: ['knight', 0, 1.8, ONE], spider: ['spider', 1, 1.2, ONE] };
-export const heightOf = t => ({ dragon: 5.2, colossus: 4.6, plague: 3.9, butcher: 3.6, tank: 3.2, queen: 2.8, summoner: 2.5, nest: 1.8, cocoon: 1.6, drakling: 2.9, skitter: .95, spitter: 1.3, spider: .85, knight: 2.2 }[t] || 1.85);
-export function foe(t, x, y, ang, ph, run, kick, cold) {
+export const heightOf = t => ({ dragon: 5.2, colossus: 4.6, plague: 3.9, butcher: 3.6, tank: 3.2, brute: 2.95, queen: 2.8, summoner: 2.5, nest: 1.8, cocoon: 1.6, drakling: 2.9, skitter: .95, spitter: 1.3, spider: .85, knight: 2.2 }[t] || 1.85);
+export function foe(t, x, y, ang, ph, run, kick, cold, h = 0, crawl = 0) {
   if (t === 'nest' || t === 'cocoon') { const k = 1 + Math.sin(time.value * 3 + x) * .05, c = t === 'nest' ? '#6d2f63' : '#7f9040'; solid(t, x, .7 * k, y, k, .9 * k, k, c, .12, 0, true); for (let i = 0; i < 5; i++) solid(t + 'b', x + Math.cos(i * 1.257) * 26, .7 + Math.sin(i * 2.1) * .3, y + Math.sin(i * 1.257) * 26, .22, .22, .22, t === 'nest' ? '#ff5ad0' : '#d6ff5a', 1.6, 0, true); return; }
-  const f = FOE[t]; if (!f) return; const c = cold ? [.6, 1.1, 1.7] : f[3]; put(f[0], f[1], f[0] === 'dragon' ? 3 : f[0] === 'summoner' ? 9 : 96, x, y, ang, f[2], ph, run, kick, 0, c, f[1] === 3 ? 1.5 : 0);
+  const f = FOE[t]; if (!f) return; const c = cold ? [.6, 1.1, 1.7] : f[3]; put(f[0], f[1], f[0] === 'dragon' ? 3 : f[0] === 'summoner' ? 9 : 96, x, y, ang, f[2], ph, run, kick, crawl && f[1] === 0 ? -.92 : 0, c, (f[1] === 3 ? 1.5 : 0) + h);
+  if (siege) shade(x, y, ENEMIES[t].r * 1.5, h);
 }
 export function hero(cls, x, y, ang, ph, run, kick, down, ghost, lift = 0) { put(BODY[cls] || 'spec', 0, 24, x, y, ang, 1, ph, run, kick, down, ghost ? [2.2, 1.7, .9] : ONE, lift); }
 const tr = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial({ color: '#fff', fog: false }), 160), tc = new T.Color(); let tn = 0; tr.frustumCulled = false;
-const tq = new T.Quaternion(), td = V(), tx = V(1, 0, 0); export function tracer3(x, h, y, vx, vh, vy, L, w, col) { if (tn >= 160) return; td.set(vx, vh, vy).normalize(); M4.compose(P3.set(x * U - td.x * L / 2, h - td.y * L / 2, y * U - td.z * L / 2), tq.setFromUnitVectors(tx, td), S3.set(L, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
-export function tracer(x, y, ux, uy, L, w, col, h = 1.38) { if (tn >= 160) return; M4.compose(P3.set((x - ux * L / 2) * U, h, (y - uy * L / 2) * U), Q.setFromAxisAngle(UP, -Math.atan2(uy, ux)), S3.set(L * U, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
+const tq = new T.Quaternion(), td = V(), tx = V(1, 0, 0); export function tracer3(x, h, y, vx, vh, vy, L, w, col) { if (tn >= 160) return; td.set(vx, vh, vy).normalize(); M4.compose(P3.set(PX(x) - td.x * L / 2, h + PY(x) - td.y * L / 2, y * U - td.z * L / 2), tq.setFromUnitVectors(tx, td), S3.set(L, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
+export function tracer(x, y, ux, uy, L, w, col, h = 1.38) { if (tn >= 160) return; M4.compose(P3.set(PX(x) - ux * L / 2 * U, h + PY(x), (y - uy * L / 2) * U), Q.setFromAxisAngle(UP, -Math.atan2(uy, ux)), S3.set(L * U, w * 5, w * 5)); tr.setMatrixAt(tn, M4); tr.setColorAt(tn++, tc.set(col).multiplyScalar(2.2)); }
+
+// Пятно тени под ногами: в лаборатории нет солнца
+let shades, shn = 0; export function shade(x, y, r, h = 0) { if (!siege || shn >= 130) return; shades ??= (() => { const n = 64, d = new Uint8Array(n * n * 4); for (let i = 0; i < n * n; i++) d[i * 4 + 3] = 190 * Math.max(0, 1 - Math.hypot((i % n) - 31.5, (i / n | 0) - 31.5) / 32) ** 1.4; const t = new T.DataTexture(d, n, n); t.magFilter = T.LinearFilter; t.needsUpdate = true; const m = new T.InstancedMesh(new T.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, color: '#000', fog: false }), 130); m.frustumCulled = false; m.renderOrder = 1; scene.add(m); return m; })(); const k = Math.max(.3, 1 - h / 6); shades.setMatrixAt(shn++, M4.compose(P3.set(PX(x), PY(x) + (x >= LX || h < 3 || !holeAt(x, y) ? .025 : .025), y * U), Q.identity(), S3.setScalar(r * U * k))); }
 
 /* ---------- камера ---------- */
 const ray = V();
 export const dir = () => ray.set(0, 0, -1).applyEuler(cam.rotation);
 // Точка под прицелом: земля, стена или враг. В неё и летит пуля, хотя камера стоит за плечом
 const FLOOR = .02; export function target(walls, foes, from, far = 1600) {
-  const d = dir().clone(), o = cam.position, ox = o.x / U, oy = o.z / U, dx = d.x / U, dz = d.z / U, back = Math.max(0, ((from.x - ox) * d.x + (from.y - oy) * d.z) * U / Math.max(.05, d.x * d.x + d.z * d.z)); let t = far * U, hit = false; const t0 = Math.min(back + .35, 6);
-  if (d.y < -.001) t = Math.min(t, (o.y - FLOOR) / -d.y);
-  for (const b of walls) { let a = t0, e = t; const top = b.tall ? 2.6 : .9; for (const [p, v, lo, hi] of [[ox, dx, b.x, b.x + b.w], [oy, dz, b.y, b.y + b.h], [o.y, d.y, 0, top]]) { if (Math.abs(v) < 1e-9) { if (p < lo || p > hi) { a = 1e9; break; } continue; } let q = (lo - p) / v, w = (hi - p) / v; if (q > w) [q, w] = [w, q]; a = Math.max(a, q); e = Math.min(e, w); } if (a < e && a > t0) { t = a; hit = false; } }
-  for (const [x, y, , ty] of foes) { const r = ENEMIES[ty].r + 4, ex = ox - x, ey = oy - y, A = dx * dx + dz * dz, B = ex * dx + ey * dz, C = ex * ex + ey * ey - r * r, D = B * B - A * C; if (D < 0) continue; const q = (-B - Math.sqrt(D)) / A; if (q < t0 * .6 || q > t) continue; const h = o.y + d.y * q, fly = ty === 'drakling' ? 1.4 : 0; if (h > fly - .1 && h < heightOf(ty) + .15) { t = q; hit = true; } }
-  return { x: ox + dx * t, y: oy + dz * t, z: Math.max(0, (o.y + d.y * t) / U), hit };
+  const d = dir().clone(), o = cam.position, ox = o.x / U, oy = o.z / U, dx = d.x / U, dz = d.z / U, fx = flat(from.x), up = PY(from.x), back = Math.max(0, ((fx - ox) * d.x + (from.y - oy) * d.z) * U / Math.max(.05, d.x * d.x + d.z * d.z)); let t = far * U, hit = false; const t0 = Math.min(back + .35, 6);
+  const slab = y => { const q = (y - o.y) / d.y; if (q > .05 && q < t && !(y > 1 && y < 6 && holeAt(ox + dx * q, oy + dz * q))) t = q; };
+  if (d.y < -.001) { if (siege) slab(FH * U + FLOOR); slab(FLOOR); } else if (siege && d.y > .001) { slab(FH * U - .2); slab(FH * U * 2 - .1); }
+  for (const b of walls) { if (b.void) continue; let a = t0, e = t; const bx = flat(b.x), y0 = siege ? PY(b.x) : 0, top = y0 + (b.tall ? b.top ? b.top * U : b.z ? b.z * U : 2.6 : b.z ? b.z * U : .9), lo0 = b.vent ? y0 + 1.1 : y0; for (const [p, v, lo, hi] of [[ox, dx, bx, bx + b.w], [oy, dz, b.y, b.y + b.h], [o.y, d.y, lo0, top]]) { if (Math.abs(v) < 1e-9) { if (p < lo || p > hi) { a = 1e9; break; } continue; } let q = (lo - p) / v, w = (hi - p) / v; if (q > w) [q, w] = [w, q]; a = Math.max(a, q); e = Math.min(e, w); } if (a < e && a > t0) { t = a; hit = false; } }
+  for (const [x, y, , ty, , , , fh = 0] of foes) { const r = ENEMIES[ty].r + 4, ex = ox - flat(x), ey = oy - y, A = dx * dx + dz * dz, B = ex * dx + ey * dz, C = ex * ex + ey * ey - r * r, D = B * B - A * C; if (D < 0) continue; const q = (-B - Math.sqrt(D)) / A; if (q < t0 * .6 || q > t) continue; const h = o.y + d.y * q - PY(x) - fh * U, fly = ty === 'drakling' ? 1.4 : 0; if (h > fly - .1 && h < heightOf(ty) + .15) { t = q; hit = true; } }
+  return { x: ox + dx * t + (from.x >= LX ? LX : 0), y: oy + dz * t, z: siege ? (o.y + d.y * t - up) / U : Math.max(0, (o.y + d.y * t) / U), hit };
 }
 export function camera(pos, walls, dt, shake, down, mode = 0, lift = 0, fast = false) {
   const a = look.yaw, back = 2.75, side = .68, c = Math.cos(a), s = Math.sin(a), cp = Math.cos(look.pitch), hx = pos.x * U - s * side, hz = pos.y * U + c * side, hy = (down ? 1 : 1.82) - Math.max(-.6, Math.min(.6, look.pitch)) * .25; let k = 1; const bx = -c * cp * back, bz = -s * cp * back;
-  for (const b of walls) if (b.tall) { const q = segRect(pos.x, pos.y, (hx + bx) / U, (hz + bz) / U, b, 7); if (q >= 0) k = Math.min(k, Math.max(.12, q - .06)); }
-  cam.position.set(pos.x * U + (hx + bx - pos.x * U) * k, Math.max(.25, hy - Math.sin(look.pitch) * back * k), pos.y * U + (hz + bz - pos.y * U) * k); cam.rotation.set(look.pitch + (Math.random() - .5) * shake * .0022, -a - Math.PI / 2 + (Math.random() - .5) * shake * .0022, 0);
-  cam.position.y += lift;
-  if (mode === 1 && !down) cam.position.set(pos.x * U + c * .10, 1.64 + lift, pos.y * U + s * .10);
-  if (mode === 2) { let q = 1; for (const b of walls) if (b.tall) { const t = segRect(pos.x, pos.y, pos.x + c * 120, pos.y + s * 120, b, 7); if (t >= 0) q = Math.min(q, Math.max(.25, t - .06)); } cam.position.set(pos.x * U + c * 3 * q, 1.7 + lift, pos.y * U + s * 3 * q); cam.rotation.set(-.08, -a + Math.PI / 2, 0); }
+  for (const b of walls) if (b.tall || b.z > 60 && b.z > (pos.h || 0) + 45) { const q = segRect(pos.x, pos.y, (hx + bx) / U, (hz + bz) / U, b, 7); if (q >= 0) k = Math.min(k, Math.max(.12, q - .06)); }
+  const wx = PX(pos.x), wy = PY(pos.x); cam.position.set(wx + (hx + bx - pos.x * U) * k, Math.max(.25, hy - Math.sin(look.pitch) * back * k), pos.y * U + (hz + bz - pos.y * U) * k); cam.rotation.set(look.pitch + (Math.random() - .5) * shake * .0022, -a - Math.PI / 2 + (Math.random() - .5) * shake * .0022, 0);
+  cam.position.y += lift + wy;
+  if (mode === 1 && !down) cam.position.set(wx + c * .10, 1.64 + lift + wy, pos.y * U + s * .10);
+  if (mode === 2) { let q = 1; for (const b of walls) if (b.tall) { const t = segRect(pos.x, pos.y, pos.x + c * 120, pos.y + s * 120, b, 7); if (t >= 0) q = Math.min(q, Math.max(.25, t - .06)); } cam.position.set(wx + c * 3 * q, 1.7 + lift + wy, pos.y * U + s * 3 * q); cam.rotation.set(-.08, -a + Math.PI / 2, 0); }
   const want = (mode === 1 ? 74 : 64) + (fast ? 9 : 0); if (Math.abs(cam.fov - want) > .1) { cam.fov += (want - cam.fov) * Math.min(1, dt * 10); } cam.updateProjectionMatrix(); cam.updateMatrixWorld();
 }
-export function project(x, h, y, w, hh) { const p = P3.set(x * U, h, y * U).project(cam); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * hh, on: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.1, behind: p.z >= 1, sx: p.x }; }
+export function project(x, h, y, w, hh) { const p = P3.set(PX(x), h + PY(x), y * U).project(cam); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * hh, on: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.1, behind: p.z >= 1, sx: p.x }; }
 
 /* ---------- кадр ---------- */
-export function begin(map, walls, key) { if (key !== wallKey) { wallKey = key; fx.clear(); build(map, walls, map !== 'port'); } for (const k in crowds) crowds[k].n = 0; for (const k in pool) { for (const o of pool[k].a) o.visible = false; pool[k].n = 0; } tn = 0; if (!tr.parent) scene.add(tr); }
+export function begin(map, walls, key) { if (key !== wallKey) { wallKey = key; fx.clear(); const on = map === 'siege'; if (!on && siege) { sun.visible = true; lightU.k.value = 0; } siege = null; if (on) { if (level) scene.remove(level); level = new T.Group(); scene.add(level); siege = buildSiege(T, level, SF, model, vmat); sun.visible = false; floor.visible = false; } else { floor.visible = true; build(map, walls, map !== 'port'); } } for (const k in crowds) crowds[k].n = 0; for (const k in pool) { for (const o of pool[k].a) o.visible = false; pool[k].n = 0; } tn = 0; shn = 0; if (!tr.parent) scene.add(tr); }
+export const siegeFrame = (state, z, dt, night) => siege?.frame(state, z, dt, time.value, cam.position, night ? .5 : 2.9);
+export const siegeHit = (k, broke) => k >= 0 ? siege?.hit(k) : siege?.break();
 let tick2 = 0; export function end(dt, pos, ang, night, lights, torchOn, w, h, q) {
   time.value += dt; fx.step(dt, R.domElement.height, cam.aspect, night); if (arrows) { arrows.count = an; arrows.visible = an > 0; arrows.instanceMatrix.needsUpdate = true; } an = 0; for (const k in crowds) { const c = crowds[k]; if (c.mesh) { c.mesh.count = c.n; c.mesh.visible = c.n > 0; c.mesh.instanceMatrix.needsUpdate = c.anim.needsUpdate = c.tint.needsUpdate = true; } } tr.count = tn; tr.instanceMatrix.needsUpdate = true; if (tr.instanceColor) tr.instanceColor.needsUpdate = true;
+  if (shades) { shades.count = shn; shades.visible = shn > 0; shades.instanceMatrix.needsUpdate = true; }
   const n = night ? 1 : 0; sky.material.uniforms.n.value = n; sky.position.copy(cam.position); scene.fog.color.copy(night ? fogNight : fogDay); scene.fog.near = night ? 4 : 12; scene.fog.far = night ? 42 : 95; sun.intensity = night ? .22 : 4.2; sun.color.set(night ? '#7fa0d8' : '#ffb878'); hemi.intensity = night ? .16 : 1.7; scene.environmentIntensity = night ? .05 : .55;
-  const sx = Math.round(pos.x * U), sz = Math.round(pos.y * U); sun.target.position.set(sx, 0, sz); sun.position.set(sx - 33, 17, sz + 18); sun.target.updateMatrixWorld();
-  if (torch.visible !== !!night) torch.visible = !!night; torch.intensity = torchOn ? 130 : 0; torch.position.set(pos.x * U + Math.cos(ang) * .95, 1.6, pos.y * U + Math.sin(ang) * .95); /* впереди ствола, иначе засвечивает оружие в руках */ torch.target.position.set(pos.x * U + Math.cos(ang) * 8, 1.0, pos.y * U + Math.sin(ang) * 8); torch.target.updateMatrixWorld();
-  lamps.forEach((l, i) => { const s = lights[i]; l.intensity = s ? Math.min(200, s.r) * .16 * Math.max(0, s.life / s.max) : 0; if (s) { l.position.set(s.x * U, s.h || 1.4, s.y * U); l.distance = Math.max(6, s.r * U * 2.2); l.color.set(s.c || '#ffb060'); } });
-  if (R.domElement.width !== (w * q | 0) || R.domElement.height !== (h * q | 0)) { R.setSize(w * q | 0, h * q | 0, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } R.shadowMap.needsUpdate = (tick2 ^= 1) === 0; /* тени через кадр */ R.render(scene, cam);
+  if (siege) { scene.fog.color.set('#05090d'); scene.fog.near = 9; scene.fog.far = night ? 46 : 78; hemi.intensity = night ? .06 : .34; scene.environmentIntensity = night ? .02 : .07; }
+  const px = PX(pos.x), py = PY(pos.x) + (siege ? (pos.h || 0) * U : 0), sx = Math.round(px), sz = Math.round(pos.y * U); sun.target.position.set(sx, 0, sz); sun.position.set(sx - 33, 17, sz + 18); sun.target.updateMatrixWorld();
+  const dark = !!night || !!siege; if (torch.visible !== dark) torch.visible = dark; torch.intensity = torchOn ? siege && !night ? 60 : 130 : 0; torch.position.set(px + Math.cos(ang) * .95, 1.6 + py, pos.y * U + Math.sin(ang) * .95); /* впереди ствола, иначе засвечивает оружие в руках */ torch.target.position.set(px + Math.cos(ang) * 8, py + (siege ? 1.6 + Math.tan(look.pitch) * 8 : 1.0), pos.y * U + Math.sin(ang) * 8); torch.target.updateMatrixWorld();
+  lamps.forEach((l, i) => { const s = lights[i]; l.intensity = s ? Math.min(200, s.r) * .16 * Math.max(0, s.life / s.max) : 0; if (s) { l.position.set(PX(s.x), (s.h || 1.4) + PY(s.x), s.y * U); l.distance = Math.max(6, s.r * U * 2.2); l.color.set(s.c || '#ffb060'); } });
+  if (R.domElement.width !== (w * q | 0) || R.domElement.height !== (h * q | 0)) { R.setSize(w * q | 0, h * q | 0, false); cam.aspect = w / h; cam.updateProjectionMatrix(); } R.shadowMap.needsUpdate = !siege && (tick2 ^= 1) === 0; /* тени через кадр */ R.render(scene, cam);
 }
 const domeG = new T.SphereGeometry(DOME * U, 32, 16, 0, TAU, 0, Math.PI / 2);
-export const dome = (x, y) => { const o = thing('dome', () => new T.Mesh(domeG, new T.MeshBasicMaterial({ color: '#48e5ff', transparent: true, opacity: .15, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }))); o.position.set(x * U, 0, y * U); return o; };
-export const Vec = T.Vector3; const ev = V(); export const eyeIn = (x, h, y, ang) => { ev.copy(cam.position); const dx = ev.x - x * U, dz = ev.z - y * U, c = Math.cos(ang), s = Math.sin(ang); return ev.set(dx * c + dz * s, ev.y - h * U, -dx * s + dz * c); };
+export const dome = (x, y) => { const o = thing('dome', () => new T.Mesh(domeG, new T.MeshBasicMaterial({ color: '#48e5ff', transparent: true, opacity: .15, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending }))); o.position.set(PX(x), PY(x), y * U); return o; };
+export const Vec = T.Vector3; const ev = V(); export const eyeIn = (x, h, y, ang) => { ev.copy(cam.position); const dx = ev.x - PX(x), dz = ev.z - y * U, c = Math.cos(ang), s = Math.sin(ang); return ev.set(dx * c + dz * s, ev.y - h * U - PY(x), -dx * s + dz * c); };
 // Снимок модели для ячейки инвентаря
 let shotR; export const shot = name => model(name).then(g => { shotR ??= (() => { const r = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setSize(288, 216, false); r.toneMapping = T.ACESFilmicToneMapping; return r; })(); const s = new T.Scene(), m = new T.Mesh(g, vmat()), b = new T.Box3().setFromBufferAttribute(g.attributes.position), c = b.getCenter(V()), z = b.getSize(V()), w = Math.max(z.x * 1.05 + z.z * .4, (z.y + z.z * .4) * 4 / 3) * .54; s.add(m, new T.HemisphereLight('#dfe8f5', '#6a5a4a', 2.2)); const l = new T.DirectionalLight('#ffe0b8', 4); l.position.set(-1, 2, 2); s.add(l); const k = new T.OrthographicCamera(-w, w, w * .75, -w * .75, .01, 50); k.position.copy(c).add(V(1.2, 1.6, 6)); k.lookAt(c); shotR.render(s, k); const o = document.createElement('canvas'); o.width = 288; o.height = 216; o.getContext('2d').drawImage(shotR.domElement, 0, 0); return o; });
 export { time, U, BC as CRATE };
