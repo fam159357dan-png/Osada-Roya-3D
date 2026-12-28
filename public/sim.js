@@ -115,13 +115,13 @@ export const ENEMIES = {
   // fire: огонь накрывает большую площадь вокруг цели; portal: призванные выходят из порталов
   dragon:  { name: 'Дракон', hp: 2300, spd: 60, dmg: 44, r: 56, cd: 3.4, range: 640, ch: 12, heavy: 1, big: 1, boss: 1, fire: 1, fan: [-.42, -.28, -.14, 0, .14, .28, .42], brood: ['drakling'] },
   drakling: { hp: 44,  spd: 150, dmg: 8,  r: 14, cd: 2.2, range: 280 },
-  summoner: { name: 'Призыватель', hp: 600, spd: 66, dmg: 22, r: 20, cd: 5, range: 620, ch: 9, heavy: 1, big: 1, boss: 1, portal: 1, keep: 430 }, // сам не бьёт: порталы с рыцарями, сила своим, слабость бойцам
+  summoner: { name: 'Призыватель', hp: 600, red: 1, spd: 66, dmg: 22, r: 20, cd: 5, range: 620, ch: 9, heavy: 1, big: 1, boss: 1, portal: 1, keep: 430 }, // сам не бьёт: порталы с рыцарями, сила своим, слабость бойцам
   // Рыцари: лёгкий с мечом бежит первым, тяжёлый закрывается щитом и прикрывает магов (слабое место: шея сзади), маг держит дистанцию
-  knight:  { hp: 120,  spd: 126, dmg: 17, r: 17, cd: .85, armor: .8, ch: 2 },
-  kheavy:  { hp: 240,  spd: 62,  dmg: 24, r: 20, cd: 1.2, armor: .6, guard: 1, ch: 3 },
-  kmage:   { hp: 85,   spd: 92,  dmg: 12, r: 16, cd: 2, range: 600, keep: 380, bolt: { dmg: 19, spd: 460, life: 1.7 }, ch: 3 },
+  knight:  { hp: 120, red: 1,  spd: 126, dmg: 17, r: 17, cd: .85, armor: .8, ch: 2 },
+  kheavy:  { hp: 240, red: 1,  spd: 62,  dmg: 24, r: 20, cd: 1.2, armor: .6, guard: 1, ch: 3 },
+  kmage:   { hp: 85, red: 1,   spd: 92,  dmg: 12, r: 16, cd: 2, range: 600, keep: 380, bolt: { dmg: 19, spd: 460, life: 1.7 }, ch: 3 },
   // Босс леса: парит над землёй, рывок с мечом, прыжок и удар сверху
-  crimson: { name: 'Багровый рыцарь', hp: 2200, spd: 112, dmg: 40, r: 26, cd: 1.1, ch: 12, heavy: 1, big: 1, boss: 1, hover: 24, rush: 860, leap: { r: 190, dmg: 58 }, slam: { r: 180, dmg: 44, cd: 5 } },
+  crimson: { name: 'Багровый рыцарь', hp: 2200, red: 1, spd: 112, dmg: 40, r: 26, cd: 1.1, ch: 12, heavy: 1, big: 1, boss: 1, hover: 24, rush: 860, leap: { r: 190, dmg: 58 }, slam: { r: 180, dmg: 44, cd: 5 } },
   spider:  { hp: 44,   spd: 168, dmg: 9,  r: 14, cd: .8, range: 440 },
   // Зомби-щупальца: слеп и почти глух, выходит первым. Коснулся щупальцем бойца: тревога, вся орда идёт туда
   feeler:  { hp: 300,  spd: 44,  dmg: 14, r: 22, cd: 1.2, red: 1, ch: 4, reach: 200 },
@@ -1495,7 +1495,7 @@ export class Room {
           if (c.fire) for (const [q, w] of [[0, 0], [1, -110], [1, 110]]) { const x = p.x + Math.cos(direct + 1.57) * w + Math.cos(direct) * q * 60, y = p.y + Math.sin(direct + 1.57) * w + Math.sin(direct) * q * 60; this.zones.push({ x, y, r: 125, dmg: 26, t: 1.15 }); this.ev.push(['z', x | 0, y | 0, 125, 1.15, 1]); } // земля горит: круги видно заранее
           this.brood(e, c);
         }
-        if (c.leap && e.rcd <= 0 && d > 170 && d < 900 && (d > 520 || this.rand() < .5)) { e.rcd = 5; e.leap = { t: 0, x0: e.x, y0: e.y, x1: p.x, y1: p.y }; this.zones.push({ x: p.x, y: p.y, r: c.leap.r, dmg: c.leap.dmg, t: 1.15 }); this.ev.push(['z', p.x | 0, p.y | 0, c.leap.r, 1.15], ['c', -1, 14, e.x | 0, e.y | 0]); }
+        if (c.leap && clear && e.rcd <= 0 && d > 170 && d < 900 && (d > 520 || this.rand() < .5)) { e.rcd = 5; e.leap = { t: 0, x0: e.x, y0: e.y, x1: p.x, y1: p.y }; this.zones.push({ x: p.x, y: p.y, r: c.leap.r, dmg: c.leap.dmg, t: 1.15 }); this.ev.push(['z', p.x | 0, p.y | 0, c.leap.r, 1.15], ['c', -1, 14, e.x | 0, e.y | 0]); }
         // Рывок и удар по земле видно заранее: красный круг, от него можно уйти
         if (c.rush && e.rcd <= 0 && clear && d > 130 && d < 520) { e.rcd = 7; e.halt = .55; e.rush = 1.5; e.ra = direct; this.ev.push(['z', e.x | 0, e.y | 0, c.r + 25, .55]); }
         if (c.slam && e.rcd <= 0 && d < c.slam.r * .8) {
