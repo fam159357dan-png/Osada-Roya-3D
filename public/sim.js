@@ -106,7 +106,7 @@ export const ENEMIES = {
   spewer:  { hp: 90,   spd: 74,  dmg: 12, r: 18, cd: 2.6, range: 360, red: 1, fan: [-.22, 0, .22], ch: 2 },
   boomer:  { hp: 75,   spd: 104, dmg: 38, r: 20, cd: 1, red: 1, boom: 115, ch: 2 },
   // Громила: охотится за самым живучим бойцом, прыгает сверху и сбивает с ног
-  brute:   { hp: 620,  spd: 46,  dmg: 46, r: 30, cd: 1.7, red: 1, heavy: 1, big: 1, ch: 6, quake: 300 },
+  brute:   { wind: .62, hp: 620,  spd: 46,  dmg: 46, r: 30, cd: 1.7, red: 1, heavy: 1, big: 1, ch: 6, quake: 300 },
   tank:    { hp: 480,  spd: 64,  dmg: 34, r: 30, cd: 1.3, red: 1, heavy: 1, big: 1, rush: 420, ch: 5 },
   queen:   { name: 'Матка', hp: 1500, spd: 78,  dmg: 32, r: 44, cd: 1.6, range: 520, ch: 8, heavy: 1, big: 1, boss: 1, fan: [-.4, -.2, 0, .2, .4], brood: ['skitter'] },
   butcher: { name: 'Мясник', hp: 1500, spd: 112, dmg: 42, r: 36, cd: .9, red: 1, ch: 8, heavy: 1, big: 1, boss: 1, rush: 640 },
@@ -1386,7 +1386,7 @@ export class Room {
     if (e.hp <= 0) return;
     if (by?.weak > 0) dmg *= .7; // слабость от Призывателя
     if (ENEMIES[e.type].guard) { const back = angDiff(Math.atan2(ky, kx), e.ang), hit = kx || ky; e.fear = 2.2; if (hit && back < 1.1 && (head === 1 || head === 2)) dmg *= 3; else if (hit && e.up > 0 && back > Math.PI - 1.15 && head !== 6 && head !== 4) { dmg *= .1; kx = ky = 0; this.ev.push(['b', e.x + Math.cos(e.ang) * 18 | 0, e.y + Math.sin(e.ang) * 18 | 0, a100(e.ang)]); } } // щит держит всё спереди, удар в шею сзади втрое сильнее
-    e.hp -= dmg; e.sleep = false;
+    e.hp -= dmg; e.sleep = false; if (ENEMIES[e.type].wind && !e.mad && e.hp > 0 && e.hp < e.max / 2) { e.mad = 1; e.roar = 1.4; e.halt = 1.4; e.sw = null; e.pow = 12; this.ev.push(['c', -1, 23, e.x | 0, e.y | 0]); } // ранен наполовину: ревёт и свирепеет
     if (!ENEMIES[e.type].heavy) { e.kx += kx; e.ky += ky; }
     if (e.hp > 0) return;
     this.enemies.splice(this.enemies.indexOf(e), 1);
@@ -1483,11 +1483,12 @@ export class Room {
       e.ph += dt * 5;
       if (e.type === 'skitter' && d > 120) a += Math.sin(e.ph) * .6;
       e.ang = K?.look ?? (clear ? direct : a); e.pow = Math.max(0, (e.pow || 0) - dt);
-      e.cd -= dt; e.rcd -= dt; e.halt -= dt; e.rush -= dt;
+      if (e.roar > 0) { e.roar -= dt; e.cd = Math.max(e.cd, .2); } e.cd -= dt; e.rcd -= dt; e.halt -= dt; e.rush -= dt;
       const shoots = c.range && !(e.type === 'spider' && e.bite > 0), via = shoots && S && this.through(e, p), canSpit = shoots && (via || d < c.range && sees(this.walls, e.x, e.y, p.x, p.y)), touch = d < c.r + (hubs.includes(p) || p.auto ? 34 : PR) + (p.h > STEP_H ? 40 : 9) && !(e.fly && e.h > 60) && !(this.wood && Math.abs((p.h || 0) - (e.h || 0)) > 74); // до стоящего на мешках дотянутся снизу
       if (e.cd <= 0 && e.ice <= 0 && this.phase === 'play' && !K?.wait) {
         if (touch && c.boom) { this.enemies.splice(this.enemies.indexOf(e), 1); this.ev.push(['k', e.type, e.x | 0, e.y | 0]); this.blast(e.x, e.y, c.boom, c.dmg); continue; }
-        if (touch) { e.rush = 0; e.cd = c.cd; this.hurtPlayer(p, c.dmg * (e.pow > 0 ? 1.35 : 1), null, e); this.ev.push(['h', 0, p.x | 0, p.y | 0, 1]); }
+        if (touch && c.wind) { e.cd = c.cd + c.wind; e.halt = c.wind + .45; e.sw = { k: this.rand() * 3 | 0, t: c.wind, a: direct }; this.ev.push(['c', -1, 19, e.x | 0, e.y | 0, e.type]); } // тяжёлый замах: удар придёт через полсекунды, можно уйти
+        else if (touch) { e.rush = 0; e.cd = c.cd; this.hurtPlayer(p, c.dmg * (e.pow > 0 ? 1.35 : 1), null, e); this.ev.push(['h', 0, p.x | 0, p.y | 0, 1]); }
         else if (canSpit && !c.portal) {
           e.cd = e.type === 'spider' ? 1.6 : c.cd;
           const acid = { dmg: 14, spd: 380, life: 1.6 };
@@ -1508,6 +1509,7 @@ export class Room {
       let back = 1; if (e.type === 'spider') { e.bite = Math.max(0, (e.bite || 0) - dt); if (!e.bite && clear && d < 105) { e.bite = 4; e.kx += Math.cos(direct) * 620; e.ky += Math.sin(direct) * 620; this.ev.push(['c', -1, 10, e.x | 0, e.y | 0]); } else if (!e.bite && clear && d < 240) { a = direct + Math.PI + Math.sin(e.ph * .4) * .5; back = -1; } }
       const dash = c.rush && e.rush > 0; if (dash) a = e.ra;
       if (e.leap) { const q = e.leap, k = Math.min(1, (q.t += dt) / 1.15); e.x = q.x0 + (q.x1 - q.x0) * k; e.y = q.y0 + (q.y1 - q.y0) * k; e.h = (this.wood ? hillAt(e.x, e.y) : 0) + Math.sin(Math.PI * Math.min(1, k * 1.04)) * 190; if (k >= 1) { e.leap = null; this.quake({ ...e, type: 'brute' }); } continue; }
+      if (e.sw) { e.ang = e.sw.a; if (e.sw.t > 0 && (e.sw.t -= dt) <= 0) this.smash(e, c, alive); if ((e.sw.o = (e.sw.o || 0) + dt) > 1.3) e.sw = null; }
       const v = K?.v !== undefined && !dash ? c.spd * K.v * (e.pow > 0 ? 1.25 : 1) * (1 - e.cold * .5) * (e.lag ? .5 : 1) * (e.ice > 0 || e.halt > 0 ? 0 : 1) : (e.pow > 0 ? 1.25 : 1) * (e.lag ? .5 : 1) * (touch || (back > 0 && canSpit && !big && d < c.range * .75) || e.ice > 0 || e.halt > 0 ? 0 : (dash ? c.rush : c.spd) * (1 - e.cold * .5) * (e.crawl ? .28 : 1) * (this.alarm ? 1.25 : 1));
       e.x += (Math.cos(a) * v + e.kx) * dt; e.y += (Math.sin(a) * v + e.ky) * dt;
       e.kx *= .85; e.ky *= .85;
@@ -1564,6 +1566,12 @@ export class Room {
   stepGates(dt) {
     this.gates9 = this.gates9.filter(g => { g.t += dt; for (; g.n < 2 && g.t > .9 + g.n * .8; g.n++) { this.addEnemy(g.kind, g.x, g.y); const e = this.enemies.at(-1), c = Math.cos(g.ang), s = Math.sin(g.ang), f = 270 - g.row * 62, w = (g.n ? 1 : -1) * (g.row === 1 ? 74 : 38), q = { x: g.ox + c * f - s * w, y: g.oy + s * f + c * w }; collide(q, 20, this.walls); e.form = { x: q.x, y: q.y, ang: g.ang, t: 5.2 - g.t }; } return g.t < 3.6; });
   }
+  // Удар Громилы: 0 двумя кулаками сверху, 1 размах правой, 2 левой снизу
+  smash(e, c, alive) {
+    const k = e.sw.k, r = c.r + (k ? 62 : 58), arc = k ? 1.35 : .8, X = e.x + Math.cos(e.sw.a) * (c.r + 26), Y = e.y + Math.sin(e.sw.a) * (c.r + 26); this.ev.push(['c', -1, 20 + k, X | 0, Y | 0]); if (e.ice > 0) return;
+    for (const p of [...alive, ...this.turrets.filter(t => t.auto), ...this.npcs]) { if (p.st > 0 || dist(p, e) > r + PR || angDiff(Math.atan2(p.y - e.y, p.x - e.x), e.sw.a) > arc || Math.abs((p.h || 0) - (e.h || 0)) > 74) continue; this.hurtPlayer(p, c.dmg * (k ? 1 : 1.3) * (e.pow > 0 ? 1.35 : 1), null, e); this.ev.push(['h', 0, p.x | 0, p.y | 0, 1]); if (p.in && k && !p.guard && !p.inv) { p.kd = Math.max(p.kd || 0, .55); } }
+    if (this.core && dist(this.core, e) < c.r + 70) this.hurtPlayer(this.core, c.dmg, null, e); if (this.cart && dist(this.cart, e) < c.r + 70) this.hurtPlayer(this.cart, c.dmg, null, e);
+  }
   // Удар громилы о землю: бойцы рядом падают и встают через полторы секунды
   quake(e) {
     const r = ENEMIES[e.type].quake; this.ev.push(['c', -1, 7, e.x | 0, e.y | 0]);
@@ -1609,7 +1617,7 @@ export class Room {
           p.mt > 0 ? 1 : 0, p.in.l ? 1 : 0, Math.ceil(p.t), a(p.rev), p.inv > 0 ? 1 : 0, p.rl > 0 ? Math.max(.01, a(1 - p.rl / WEAPONS[g.w].rl)) : 0, a(p.use),
           (p.burn > 0 ? 1 : 0) + (p.cold > .3 ? 2 : 0) + (p.nv > 0 ? 8 : 0) + (p.guard ? 16 : 0) + (p.cr ? 32 : 0) + (p.run ? 64 : 0) + (p.slide > 0 ? 128 : 0) + (p.kd > 0 ? 256 : 0) + (p.weak > 0 ? 512 : 0), Math.ceil(p.ab), p.fix, p.carry ? p.carry.brace ? 2 : 1 : 0, Math.ceil(p.ar), r(p.h), a(p.in.pt || 0)];
       }),
-      e: this.enemies.map(e => [e.id, e.type, r(e.x), r(e.y), a(e.ang), a(e.hp / e.max), (e.burn > 0 ? 1 : 0) + (e.cold > .3 ? 2 : 0) + (e.ice > 0 ? 4 : 0) + (e.crawl ? 8 : 0) + (e.climb || e.lag ? 16 : 0) + (e.up > 0 || e.cast > 0 || e.type === 'kmage' && e.cd < .7 && !e.form ? 32 : 0) + (e.fly ? 64 : 0) + (e.pow > 0 ? 128 : 0), ...(e.h ? [r(e.h)] : [])]),
+      e: this.enemies.map(e => [e.id, e.type, r(e.x), r(e.y), a(e.ang), a(e.hp / e.max), (e.burn > 0 ? 1 : 0) + (e.cold > .3 ? 2 : 0) + (e.ice > 0 ? 4 : 0) + (e.crawl ? 8 : 0) + (e.climb || e.lag ? 16 : 0) + (e.up > 0 || e.cast > 0 || e.type === 'kmage' && e.cd < .7 && !e.form ? 32 : 0) + (e.fly ? 64 : 0) + (e.pow > 0 ? 128 : 0) + (e.sw ? 256 + e.sw.k * 512 : 0) + (e.roar > 0 ? 2048 : 0), ...(e.h ? [r(e.h)] : [])]),
       c: crates,
       // Предметы на карте: вид, место, прочность или готовность, угол или остаток времени, прочее
       o: [...this.turrets.map(t => ['tur', t.x, t.y, a(t.hp / t.max), a(t.ang), a(t.fix), ...(t.auto ? [a(t.ammo / AUTO_AMMO)] : [])]), ...this.drones.map(d => ['drone', r(d.x), r(d.y), r(d.h), a(d.a)]), ...this.gates9.map(g => ['gate', r(g.x), r(g.y), a(g.t), a(g.ang)]), ...this.pianos.filter(p => p.down).map(p => ['piano', r(p.x), r(p.y), a(p.t)]), ...this.gens.map(g => ['gen', g.x, g.y, a(g.v)]), ...(this.core ? [['core', this.core.x, this.core.y, a(this.core.hp / this.core.max)]] : []),

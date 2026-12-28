@@ -4,7 +4,7 @@ import { WebSocketServer } from 'ws';
 import { Host, newCode } from './host.js';
 
 const PORT = process.env.PORT || 8090;
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', bin: 'application/octet-stream', jpg: 'image/jpeg', png: 'image/png', json: 'application/json', wasm: 'application/wasm', txt: 'text/plain' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', bin: 'application/octet-stream', jpg: 'image/jpeg', webp: 'image/webp', png: 'image/png', json: 'application/json', wasm: 'application/wasm', txt: 'text/plain' };
 
 const http = createServer(async (req, res) => {
   const path = req.url.split('?')[0] === '/' ? '/index.html' : req.url.split('?')[0], type = TYPES[path.split('.').pop()];
