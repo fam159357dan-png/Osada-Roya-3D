@@ -1524,7 +1524,7 @@ export class Room {
     }
   }
   // Верх земли под врагом: холм или скала
-  topAt(x, y) { let g = hillAt(x, y); for (const b of this.wood.rocks ??= this.walls.filter(b => !b.tall)) if (topOf(b) > g && x > b.x && y > b.y && x < b.x + b.w && y < b.y + b.h) g = topOf(b); return g; }
+  topAt(x, y) { let g = hillAt(x, y); for (const b of this.wood.rocks ??= this.walls.filter(b => !b.tall)) if (topOf(b) > g && x > b.x + 9 && y > b.y + 9 && x < b.x + b.w - 9 && y < b.y + b.h - 9) g = topOf(b); return g; }
   // Рыцари, маги, Призыватель, дракон и Багровый рыцарь: куда идти и ждать ли с ударом. a угол, v доля скорости, look взгляд, wait не бить
   court(e, c, p, d, direct, clear, dt, seen) {
     if (e.form) { // вышли из портала: сначала строй, потом атака
